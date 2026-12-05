@@ -221,6 +221,11 @@ func release(w *workspace.Workspace, o publish.Options) error {
 		if err := decide(w, &p, o.AI); err != nil {
 			return err
 		}
+		if r.Kind == catalog.KindPrinter && p.Bump != "none" {
+			if err := printerPlan(&p, o); err != nil {
+				return err
+			}
+		}
 		printPlan(p)
 		plans = append(plans, p)
 	}
@@ -269,6 +274,53 @@ func printPlan(p publish.Plan) {
 	ui.Printf("  %s %s\n", ui.Bold.Render(i18n.T("publish_reason")+":"), p.Reason)
 	ui.Printf("  %s %s   %s\n", ui.Bold.Render(i18n.T("publish_bump")+":"), p.Bump, ui.Muted.Render(versionText(p)))
 	ui.Printf("  %s %s   %s\n", ui.Bold.Render(i18n.T("publish_message")+":"), p.Message, ui.Muted.Render(src))
+	if p.Notes == "" {
+		return
+	}
+	ui.Printf("  %s %s\n", ui.Bold.Render(i18n.T("publish_printer_notes")+":"), p.Notes)
+	ui.Printf("  %s\n", ui.Bold.Render(i18n.T("publish_printer_steps")+":"))
+	for _, key := range []string{"publish_printer_plan_build", "publish_printer_plan_git", "publish_printer_plan_upload", "publish_printer_plan_release"} {
+		ui.Printf("    · %s\n", i18n.T(key, p.Next))
+	}
+}
+
+// printerPlan: production must accept the version (checked with the read key, no Touch ID) and the release needs notes.
+// Off the allowed internet a real run stops here, before anything is committed; a dry run only warns.
+func printerPlan(p *publish.Plan, o publish.Options) error {
+	state, err := publish.PrinterCheck(p.Next)
+	switch {
+	case err != nil && o.DryRun:
+		ui.Warning(err.Error())
+	case err != nil:
+		return err
+	default:
+		ui.Info(i18n.T("publish_printer_current", state.Current, state.Newest))
+	}
+	if o.AI.Enabled() {
+		var notes string
+		var askErr error
+		label := i18n.T("publish_printer_writing_notes", o.AI.Label())
+		_ = ui.Spinner(label, func() error { notes, askErr = publish.PrinterNotes(p.Repo, p.Dir, o.AI); return nil })
+		if askErr == nil {
+			p.Notes = notes
+			return nil
+		}
+		ui.Warning(i18n.T("publish_ai_failed", o.AI.Label()) + ": " + firstLine(askErr.Error()))
+	}
+	if !ui.Interactive() {
+		return ui.NewProblem(i18n.T("publish_decide_step", p.Repo.Name), i18n.T("publish_ai_unavailable_ci"), "./publish --engine <cli>", "ipalpha ai")
+	}
+	notes, err := ui.Input(i18n.T("publish_printer_notes"), i18n.T("publish_printer_notes_desc"), "", func(s string) error {
+		if strings.TrimSpace(s) == "" {
+			return errors.New(i18n.T("publish_message_required"))
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	p.Notes = publish.CleanNotes(notes)
+	return nil
 }
 
 func publishable() []string {
@@ -313,6 +365,9 @@ func npmOnly(w *workspace.Workspace, folder string, dry bool) error {
 
 func resume(w *workspace.Workspace, folder string, dry, ci bool) error {
 	r, ok := catalog.Get(folder)
+	if ok && r.Kind == catalog.KindPrinter {
+		return resumePrinter(r.Path(w.Root), folder, dry)
+	}
 	if !ok || !r.HasImage() || !r.Publishable() {
 		return ui.NewProblem(i18n.T("cmd_publish"), i18n.T("publish_resume_folder"))
 	}
@@ -334,6 +389,19 @@ func resume(w *workspace.Workspace, folder string, dry, ci bool) error {
 		}
 	}
 	return publish.BumpDeployment(w, r, v)
+}
+
+// resumePrinter ships the label app version already committed and tagged (the upload or release failed after the push).
+func resumePrinter(dir, folder string, dry bool) error {
+	if st, _ := sys.Git(dir, "status", "--porcelain"); st != "" {
+		return ui.NewProblem(i18n.T("cmd_publish"), i18n.T("publish_must_be_clean", folder))
+	}
+	v := publish.CurrentVersion(dir)
+	ui.Info(i18n.T("publish_printer_resume_plan", v))
+	if dry {
+		return nil
+	}
+	return publish.PrinterResume(dir)
 }
 
 func initialize(w *workspace.Workspace, folder string, dry bool) error {

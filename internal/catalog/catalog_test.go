@@ -49,11 +49,10 @@ func TestVirtualAssistantIsACoreAPI(t *testing.T) {
 
 func TestDesktopReposAreCloneOnly(t *testing.T) {
 	for name, rel := range map[string]string{
-		"services-photo-macos":          "apps/services-photo/services-photo-macos",
-		"services-photo-windows":        "apps/services-photo/services-photo-windows",
-		"services-kids-printer-windows": "apps/services-kids/services-kids-printer-windows",
-		"services-kids-totem":           "apps/services-kids/services-kids-totem",
-		"kids-app":                      "apps/kids/kids-app",
+		"services-photo-macos":   "apps/services-photo/services-photo-macos",
+		"services-photo-windows": "apps/services-photo/services-photo-windows",
+		"services-kids-totem":    "apps/services-kids/services-kids-totem",
+		"kids-app":               "apps/kids/kids-app",
 	} {
 		r, ok := Get(name)
 		if !ok || r.Kind != KindDesktop || r.Rel() != rel || r.Port != 0 {
@@ -62,6 +61,13 @@ func TestDesktopReposAreCloneOnly(t *testing.T) {
 		if r.Runs() || r.HasEnv() || r.HasImage() || r.Publishable() || !r.SkippedWhenMissing() {
 			t.Fatalf("%s must be clone-only: %+v", name, r)
 		}
+	}
+	printer, ok := Get("services-kids-printer-windows")
+	if !ok || printer.Kind != KindPrinter || printer.Rel() != "apps/services-kids/services-kids-printer-windows" || printer.Port != 0 {
+		t.Fatalf("printer: %+v", printer)
+	}
+	if printer.Runs() || printer.HasEnv() || printer.HasImage() || !printer.Publishable() || !printer.TagsLocally() || !printer.SkippedWhenMissing() {
+		t.Fatalf("printer must be published, not run: %+v", printer)
 	}
 }
 

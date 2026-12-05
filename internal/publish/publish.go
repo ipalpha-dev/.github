@@ -46,6 +46,7 @@ type Plan struct {
 	Reason  string
 	Source  string // ai | cache | manual
 	Changed int
+	Notes   string // release notes of the label app (shown on the PCs' update banner)
 }
 
 // CurrentVersion reads package.json version (else the last v* tag).
@@ -60,6 +61,9 @@ func CurrentVersion(dir string) string {
 		return "0.0.0"
 	}
 	if v := readVersionFile(dir); v != "" {
+		return v
+	}
+	if v := readCsprojVersion(dir); v != "" {
 		return v
 	}
 	if tag, err := sys.Git(dir, "describe", "--tags", "--abbrev=0"); err == nil {
@@ -381,6 +385,9 @@ func SetVersion(dir, version string) error {
 		if _, verr := os.Stat(filepath.Join(dir, "VERSION")); verr == nil {
 			return os.WriteFile(filepath.Join(dir, "VERSION"), []byte(version+"\n"), 0o644)
 		}
+		if readCsprojVersion(dir) != "" {
+			return writeCsprojVersion(dir, version)
+		}
 		return nil
 	}
 	loc := re.FindIndex(data)
@@ -450,6 +457,15 @@ func Apply(w *workspace.Workspace, p Plan, ciMode bool) error {
 			return ui.Wrap(i18n.T("publish_version_step", p.Repo.Name), err)
 		}
 	}
+	printer := p.Repo.Kind == catalog.KindPrinter && p.Bump != "none"
+	// The label app is built (tests included) before anything is committed: a failing build pushes nothing.
+	if printer {
+		if _, err := PrinterBuild(dir, p.Next); err != nil {
+			// Back to the published version, so the next run bumps from it again.
+			_ = SetVersion(dir, p.Current)
+			return err
+		}
+	}
 	if err := git(dir, "add", "-A"); err != nil {
 		return err
 	}
@@ -464,7 +480,12 @@ func Apply(w *workspace.Workspace, p Plan, ciMode bool) error {
 			return err
 		}
 	}
-	if p.Bump != "none" && p.Repo.TagsLocally() {
+	if printer {
+		// Annotated: the tag keeps the notes, so --resume can ship the same release again.
+		if err := git(dir, "tag", "-a", "v"+p.Next, "-m", p.Notes); err != nil {
+			return err
+		}
+	} else if p.Bump != "none" && p.Repo.TagsLocally() {
 		if err := git(dir, "tag", "v"+p.Next); err != nil {
 			return err
 		}
@@ -483,6 +504,8 @@ func Apply(w *workspace.Workspace, p Plan, ciMode bool) error {
 	switch {
 	case p.Repo.Kind == catalog.KindLibrary:
 		return NpmPublish(p.Repo.Name, p.Next)
+	case printer:
+		return PrinterShip(dir, p.Next, p.Notes)
 	}
 	if !ciMode {
 		if err := BuildImage(w, p.Repo, p.Next, dir); err != nil {

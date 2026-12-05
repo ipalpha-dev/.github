@@ -352,8 +352,8 @@ job creates the bucket. Since 0.2.0 it needs Redis (the shared local Redis `./ru
 `apps/services-photo/services-photo-macos` (SwiftUI; open in Xcode) and `apps/services-photo/services-photo-windows`
 (WinUI 3 / C#; open in Visual Studio on Windows) are private repos. `./pull` clones them and `./feature new/rebase/destroy`
 handle their worktrees, but they have no port or `.env`, are not started by `./run` and are not published or deployed.
-`apps/services-kids/services-kids-printer-windows` (C# .NET 8 WinForms label printer agent, built with `./build.sh <version>`)
-is handled the same way: a clone-only desktop repo of Services Kids that runs on a developer machine, never from `./run`.
+`apps/services-kids/services-kids-printer-windows` (C# .NET WinForms label app) is cloned the same way and never runs
+from `./run`, but `./publish -f services-kids-printer-windows` releases it (see "Services Kids label app" under `./publish`).
 
 ### Forms and IPAlpha Sign (core tools)
 
@@ -429,6 +429,16 @@ sign-api's old `appId` from `SEED_CLIENTS_JSON`; every other scope you added is 
    no local build runs and the push starts no TeamCity build (`IpAlpha_AcampaKids_{Backend,Frontend}_Build` has no VCS trigger):
    the manual `IpAlpha_AcampaKids` Deploy builds the images. `./publish` never triggers an app's Deploy (apps keep their manual one). **Core is different:** the image tag bump `./publish` pushes to `deployment` master touches production paths, so TeamCity "Core — Deploy" (`IpAlpha_Core_Deploy`) starts on that push and a core service reaches production once its build is green (not triggered: `previews/**`, `releases/**`, apps' own overlays, tests, docs, `[core-release]`/`[preview-ci]` commits). `face-service` (`core/face-service`) is not published here: Core's
    TeamCity builds its image.
+
+**Services Kids label app** (`-f services-kids-printer-windows`, Kevyn's Mac on the home internet only). The AI picks the
+version and the commit message and writes the release notes (Portuguese, shown on the PCs' "Nova versão disponível" banner).
+First `./publish` reads production through `ipalpha-agent` (read key, no Touch ID): off the allowed internet it stops there,
+before any commit, and the version must be newer than every live release. Then it sets `<Version>` in
+`ServicesKids.Printer.App.csproj`, runs `build.sh <version>` (tests, then the win-x64 zip; a failure puts the version
+back and pushes nothing), commits, tags `v<version>` (annotated, with the notes) and pushes. Two Touch IDs follow: the
+upload into the project Drive folder "App de etiquetas", then publish and release to every campus; it ends by checking
+that `GET /api/printer-releases` shows the new version as current. Every PC updates itself. If the upload or the release
+fails after the push, `./publish --resume -f services-kids-printer-windows` ships the tagged version again.
 
 `-d` shows the plan and offers to apply exactly that plan · `-f <repo>` one repo · `--engine/--model` one-off
 AI · `-y` no confirmation · `./publish clean` wipes the decision cache. Also `--resume`, `--npm-only`,
