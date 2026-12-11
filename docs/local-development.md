@@ -1,5 +1,24 @@
 # IPAlpha local development (reference)
 
+## Hosted environments
+
+`ipalpha.dev` is the independent test environment; `ipalpha.com.br` is production. Local `./run`, setup, `./pull` and feature workspaces continue using their own loopback infrastructure and callbacks. Do not replace local defaults with production credentials or URLs.
+
+| Setting | Hosted test | Production |
+| --- | --- | --- |
+| Auth origin / token issuer | `https://auth.ipalpha.dev` | `https://auth.ipalpha.com.br` |
+| Auth API | `https://auth.ipalpha.dev/api/auth` | `https://auth.ipalpha.com.br/api/auth` |
+| Oikos | `https://oikos.ipalpha.dev` | `https://oikos.ipalpha.com.br` |
+| Services Kids callback | `https://services-kids.ipalpha.dev/auth/callback` | `https://services-kids.ipalpha.com.br/auth/callback` |
+| Core namespace | `ipalpha-core` | `ipalpha-prod-core` |
+| Deliveries and external schedules | Captured/test-only; no MyKids/WhatsApp connectors | Real integrations |
+
+The public staging hosts `services-kids.ipalpha.dev`, `oikos.ipalpha.dev` and `kids.ipalpha.dev` are offline (HTTP 403), including APIs and sockets. Their records/files remain intact. Other test apps using Oikos-hosted APIs receive 403 from those URLs too. Local `./run` is unchanged. The totem’s release build uses the private `dart-defines.production.json` file with production auth, Services Kids and Drive URLs.
+
+Register each environment’s exact origins and OAuth callbacks independently. Tokens, sessions, passkeys, databases, Redis, RabbitMQ and file stores are not interchangeable. `WEBAUTHN_RP_ID` is `ipalpha.dev` for hosted test and `ipalpha.com.br` for production; passkeys must be enrolled for the domain where they are used. A server-side passkey count does not establish availability in a browser. When the passkey is cancelled or fails, the phone sign-in sends the SMS code and shows its fields right away.
+
+Existing TeamCity app/core deployments and the `overlays/production*` manifests target the `.dev` test environment. The existing manual **Services Kids Sync — Deploy** is production-only and uses `overlays/ipalpha-prod-services-kids-sync`; it does not provision credentials, copy data or pair WhatsApp. `./publish` does not automatically deploy the independent `.com.br` environment. Production manifests and operating instructions are in `deployment/overlays/ipalpha-prod-*` and `deployment/PRODUCTION.md`. No additional pipeline is configured. The church’s Wix website and Google email are separate and unchanged.
+
 ## Responsibility invitations
 
 The environment fallbacks provide `APPS_API_URL` to persons-api and `EXCHANGE_RESPONSIBILITY_INVITED=persons-api.responsibility.invited` to persons-api and notifications-api. `./pull`/setup add missing keys without replacing local values. For existing local environments, rerun setup before starting these services. Register `links.responsibilityConfirmationUrl` for the app; the Services Kids registration payload uses its configured web origin plus `/responsibility`. Explicit local `ALLOW_LOOPBACK_URIS=true` accepts this loopback callback; production requires HTTPS on the app's registered public origin. No new system-token permission is required.
@@ -56,10 +75,9 @@ changes also require corresponding webapp origins. Choose the final RP before re
 Serve `https://ipalpha.test/.well-known/web-identity` through a separate trusted local HTTPS reverse
 proxy, with the JSON returned by the auth host's `/api/auth/fedcm/discovery`. Route **only that exact
 public discovery path**, never normal sign-in APIs through the apex. Set local DNS/hosts entries for
-both sites and the discovery host. The final public IPAlpha domain is undecided; public apex deployment
-is deliberately not included. The SDK supports configured domains, not one hard-coded host.
+both sites and the discovery host. The church’s production subdomains use `ipalpha.com.br`; the apex and `www` remain on Wix, so do not replace them with a local or cluster discovery route. FedCM remains optional. The SDK supports configured domains, not one hard-coded host.
 
-Check fresh proof → current/new consent, cancelled or unavailable passkeys, explicit SMS fallback,
+Check fresh proof → current/new consent, cancelled or unavailable passkeys, the automatic SMS fallback,
 blocked popups, wrong origin/source/state, expired/replayed bootstrap tickets and account removal.
 FedCM selection is only a 120-second bootstrap ticket, never proof or permission consent. Independent
 domains/browser versions without FedCM retain ordinary sign-in. Portal recipes: `/docs/one-tap` in all
@@ -120,8 +138,10 @@ Non-interactive (CI): `ipalpha setup <folder> --yes` with `IPALPHA_SUPERUSER_PHO
    then it moves to the next free port **for this run only** and every URL handed to the processes follows
    (`.env` files keep the defaults). The panel says which moved and who held the port. The infra keeps a
    moved port across runs while its container lives. Two workspaces can run at the same time.
-3. Infra containers (MongoDB, Redis, RabbitMQ + UI, Mailpit, RustFS, cpamc simulator) up and healthy (`docker compose --wait`),
-   then the `photos`, `church-email-images` and `documents` buckets are created in RustFS when missing (one-shot
+3. Infra containers (MongoDB, Redis, RabbitMQ + UI, Mailpit, RustFS, cpamc simulator) up and healthy (`docker compose --wait`).
+   MongoDB runs as a single-node replica set (`rs0`, so transactions work): `./run` initiates it once the container is
+   healthy and keeps the data of an earlier standalone run; a Mongo URI handed to a process on a moved port carries
+   `directConnection=true`. Then the `photos`, `church-email-images` and `documents` buckets are created in RustFS when missing (one-shot
    `rustfs-init`, safe to repeat).
 4. `.env` completion, npm installs (shared-js built first, consumers' copies refreshed). A build stamp
    (`.ipalpha/.state/shared-js.stamp`: shared-js git HEAD plus a hash of uncommitted changes) records what was built; when
@@ -240,7 +260,10 @@ with the other infra on `127.0.0.1:9000` (volume `<infra>-rustfs-data`, no conso
 
 The **face service** (a core service, repository `ipalpha-dev/face-service` cloned to `core/face-service`; image
 `registry.kevyn.com.br/ip-alpha/core/face-service`, built by Core's TeamCity like every core image; it used to be
-Acampa's `acampa-kids-face-service`, and only photos-api calls it; needs registry access and downloads a model on first start) is **off by default**. With it off, `FACE_SERVICE_URL` is empty for
+Acampa's `acampa-kids-face-service`, and only photos-api calls it; needs registry access) is **off by default**. It runs the
+`antelopev2` model: before it starts, a one-shot job (`face-model-pack`) downloads that pack once and keeps only its detector and
+recogniser in the `face-models` volume, hash-checked (about 280 MB). Older references made by another model are remade by photos-api's
+worker on its own. With it off, `FACE_SERVICE_URL` is empty for
 photos-api: uploads work, face indexing and search stay off. Turn it on with `./run --face` (remembered as
 `face=on` in `.ipalpha/settings`; `ipalpha config set face off` turns it off). It then runs on `127.0.0.1:8000`.
 The image only has a `linux/amd64` build, so compose and Apple `container` run it with `--platform linux/amd64`; on Apple
@@ -258,9 +281,16 @@ are kept). Acampa Kids' backend is an `./run` process (see "Acampa Kids" below);
 Device face sign-in (Services Kids totem) adds, as missing keys only: auth-api `PHOTOS_API_URL` (photos-api's local URL; empty
 makes `POST /device/face-sign-in` answer 503 `facesUnavailable`) and `FACE_IDENTIFY_MARGIN=0.08`; photos-api `FACE_IDENTIFY_MIN=0.45`;
 notifications-api `PUSH_PROVIDER=log` (accepts and logs every push locally; `fcm` needs `FCM_PROJECT_ID` and `FCM_SERVICE_ACCOUNT_JSON`) with
-empty `FCM_PROJECT_ID`, `FCM_SERVICE_ACCOUNT_JSON` and `PUSH_DEVICE_APP_LINKS`; services-kids-api empty `FACE_CONSENT_VERSION` and
+empty `FCM_PROJECT_ID`, `FCM_SERVICE_ACCOUNT_JSON` and `PUSH_DEVICE_APP_LINKS` (set it to `<Kids app appId>=kids-hub` so Services Kids can push the families' check-in/check-out notices to the Kids app); services-kids-api empty `FACE_CONSENT_VERSION` and
 `FACE_CONSENT_DOCUMENT` (set the version to ask the face-recognition consent at registration). The Flutter apps `services-kids-totem` and
-`kids-app` are not run by `./run` and have no port.
+`kids-app` are not run by `./run` and have no port. Its Flutter sign-in calls auth-api directly; everything about the kids goes through
+`apps/kids/kids-api` (**Kids API**, port **3022**, NestJS, no database). The app first trades its identity token at auth-api for a
+token of its own backend (`resource=app:<Ipalpha kids appId>`); kids-api checks that DPoP-bound token, exchanges it at auth-api `POST /oauth/token`
+(backend token exchange) for a 60 s token of the route's core API (persons-api, or notifications-api for push) and forwards the
+request; the update check goes to apps-api without a token. `./pull` writes its `.env` from the fallback (`NOTIFICATIONS_API_URL`,
+`APPS_API_URL` arrive as added keys) with `KIDS_APP_ID`,
+`AUTH_CLIENT_ID` and `AUTH_CLIENT_SECRET` blank (routes answer 503 `notConfigured` until set): fill in the Ipalpha kids app id of your local core and a
+confidential entry point of that app approved for `ipalpha:persons` and `ipalpha:notifications` (IPAlpha Developers), never a tooling client. The app needs `--dart-define=APP_ID=<that app id>`: its kids-api token is the exchange for `app:<APP_ID>`. Point the app at it with `--dart-define=KIDS_API=http://localhost:3022/api`. Local auth starts with `AUTH_NATIVE_ROLE_TARGETS_JSON='[]'`; it grants no receiving-app role tokens (Services Kids' `crianca`) until the operator sets the exact native entry point, receiving app, project and role mappings (the ids of the local core). `./pull` supplies the empty default on fresh setups.
 
 Oikos reaches photos-api at `/api/photos` through its Vite proxy; `./run` hands it `PHOTOS_API_URL` for the port of
 the run, like every other API.
@@ -272,6 +302,16 @@ developers-api needs `AI_API_URL` (ai-api, port 3008), `AI_API_AUDIENCE=ipalpha:
 ### Local developers-api link check
 
 developers-api checks the links of external apps daily (`POST /internal/link-check/run`). Locally nothing schedules it and there is no tool command: trigger it by hand. `NOTIFICATIONS_API_URL` (notifications-api, port 3004) is optional; `./run` supplies it, and `./pull` / `./feature` only add it when missing. Without it the run reports `emailsSkipped:true` (no warning e-mails). Setup seeds the client `developers-link-check` (scope `developers:link-check` on `ipalpha:developers`, fixed development secret `local-dev-link-check-secret-not-for-production`) and gives the `developers-api` client `apps:suspend` and `notifications:send-template`. The README of developers-api has the `curl`: token from `/oauth/token` (client credentials, `resource=ipalpha:developers`), then `POST /internal/link-check/run`.
+
+### Local coming of age (persons-api)
+
+persons-api settles the kids who turned 18 each day (`POST /internal/links/come-of-age`): their caretaker links end and `persons-api.link.changed` tells projects-api their responsibles no longer count. In Kubernetes the CronJob `persons-coming-of-age` calls it. Locally nothing schedules it: trigger it by hand. Setup seeds the client `persons-coming-of-age` (scope `persons:come-of-age` on `ipalpha:persons`, fixed development secret `local-dev-coming-of-age-secret-not-for-production`):
+
+```sh
+TOKEN=$(curl -s localhost:3005/oauth/token -d grant_type=client_credentials -d client_id=persons-coming-of-age \
+  -d client_secret=local-dev-coming-of-age-secret-not-for-production -d resource=ipalpha:persons -d scope=persons:come-of-age | jq -r .access_token)
+curl -s -X POST localhost:3002/internal/links/come-of-age -H "authorization: Bearer $TOKEN"
+```
 
 ### Local app features and directory (apps-api)
 
@@ -286,6 +326,10 @@ documents-api (port 3012, MongoDB `documents`) holds versioned legal texts (memb
 consent). `./run` starts it with the other APIs and hands every consumer `DOCUMENTS_API_URL`; Oikos reaches it
 at `/api/documents`. persons-api verifies the consent version a client sends with a live call to it, so
 consent writes answer 503 while documents-api is down.
+
+Signed copies: when a document is sealed, documents-api e-mails each signer a copy through notifications-api (`NOTIFICATIONS_API_URL`, `NOTIFICATIONS_API_AUDIENCE=ipalpha:notifications`, required at boot; its system client needs `notifications:send`). Locally the mail lands in Mailpit.
+
+Paper sheets: documents-api signs each printed paper sheet's QR with `PAPER_SHEET_SIGNING_KEY` (an Ed25519 key, base64 of its PKCS#8 PEM, required at boot). `./pull` and setup generate one per workspace and keep it: a new key would refuse the sheets already printed.
 
 Scanned agreements: documents-api also needs `AI_API_URL` (ai-api, port 3008) and `AI_API_AUDIENCE=ipalpha:ai`
 (required at boot), plus an optional `AI_BILLING_PROJECT_ID` (empty: scanned uploads answer 503 `scanNotConfigured`
@@ -391,7 +435,8 @@ Env for this (`./pull` and `setup` only add missing keys and fill blanks; yours 
   `EXCHANGE_SIGNED_DOCUMENTS_CHANGED`, `SIGNING_MAX_AUTH_AGE_SEC`, `S3_*` (`S3_BUCKET=documents`; keys follow
   `.ipalpha/.env` like photos-api), `SEAL_DEV_SELF_SIGNED=true`, empty `SEAL_CERT_*`, `SIGN_WEBAPP_URL`,
   `TRUST_PROXY_HOPS=1`.
-- notifications-api: `SIGN_APP_ID`, `SIGN_WEBAPP_URL`.
+- notifications-api: `SIGN_APP_ID`, `SIGN_WEBAPP_URL`, `EMAIL_LOGO_URL` (the white wordmark at the top of every email,
+  `http://localhost:5100/logo-mark-dark.png`, served by auth-webapp).
 - auth-api built-in Sign entry: `BUILTIN_SIGN_CLIENT_ID=sign-web`, `BUILTIN_SIGN_ORIGINS`, `BUILTIN_SIGN_REDIRECT_URIS`;
   `ipalpha:sign` is appended to an existing `AUTH_RESOURCE_AUDIENCES_JSON`. `./run` reconciles the Sign entry's
   localhost origin and callback like the other built-in apps and hands sign-webapp `VITE_SIGN_CLIENT_ID`,
@@ -427,7 +472,7 @@ sign-api's old `appId` from `SEED_CLIENTS_JSON`; every other scope you added is 
    image `registry.kevyn.com.br/ip-alpha/apps/acampa-kids/{backend,frontend}:<version>` built with the repository
    as context, and only the tag in `deployment/base/apps/acampa-kids` is bumped (never `base/core`). With `--ci`
    no local build runs and the push starts no TeamCity build (`IpAlpha_AcampaKids_{Backend,Frontend}_Build` has no VCS trigger):
-   the manual `IpAlpha_AcampaKids` Deploy builds the images. `./publish` never triggers an app's Deploy (apps keep their manual one). **Core is different:** the image tag bump `./publish` pushes to `deployment` master touches production paths, so TeamCity "Core — Deploy" (`IpAlpha_Core_Deploy`) starts on that push and a core service reaches production once its build is green (not triggered: `previews/**`, `releases/**`, apps' own overlays, tests, docs, `[core-release]`/`[preview-ci]` commits). `face-service` (`core/face-service`) is not published here: Core's
+   the manual `IpAlpha_AcampaKids` Deploy builds the images. `./publish` never triggers an app's Deploy (apps keep their manual one). **Core is different:** the image tag bump `./publish` pushes to `deployment` master touches production paths, so TeamCity "Core — Deploy" (`IpAlpha_Core_Deploy`) starts on that push and a core service reaches the hosted `.dev` test environment once its build is green (not triggered: `previews/**`, `releases/**`, apps' own overlays, tests, docs, `[core-release]`/`[preview-ci]` commits). `face-service` (`core/face-service`) is not published here: Core's
    TeamCity builds its image.
 
 **Services Kids label app** (`-f services-kids-printer-windows`, Kevyn's Mac on the home internet only). The AI picks the
@@ -566,7 +611,7 @@ block (or use `ipalpha config` > Ports inside the workspace), then `./stop` and 
 | virtual-assistant | 3019 | services-kids-webapp | 5115 |
 | acampa-kids-backend | 3020 | acampa-kids-frontend | 5117 |
 | costs-api | 3021 | services-kids-sync-api (private) | 3024 |
-| eklesia-sync-api | 3025 |  |  |
+| eklesia-sync-api | 3025 | kids-api | 3022 |
 
 ## Person merge (Kevyn, 2026-11-19)
 
@@ -666,6 +711,7 @@ and `/sync/*`. It gets **no** auth-api internal client (`AUTH_CLIENT_ID`/`SECRET
 teams by the staff import; personal data, so only in the local `.env`, never in code)
 (optional `SYNC_COORDINATION_PHONES`: exactly who is in Coordenação, as `+<E.164>,+<E.164>`; every staff import makes them Coordenação
 and moves anyone else back to Equipe, so a change on the Equipe page lasts until the next import; empty leaves Coordenação alone)
+(optional `SYNC_REVIEWER_PERSON_ID`: the person Lorena writes to privately on WhatsApp about a group message the sync could not apply; empty = nobody is told)
 (**on a seeded setup this is automatic**: `SEED_DATA`/`IPALPHA_ENV`/`SEED_KEY` are written for it too, `SYNC_SECRET` and an Ed25519 `SYNC_PRIVATE_KEY` are generated once (kept in `.ipalpha/seed.env`, filled only when blank), `WHATSAPP_ENABLED=false` is written on every `./pull` (a local sync must never share production's WhatsApp link; turn it on by hand and link your own device) and `WA_LINK_QR_TERMINAL` stays `false`. The sync's own dev seed (`DevSyncCredential`, only `SEED_DATA=true` + `IPALPHA_ENV=dev|preview*`) then registers the key's public half as a sync credential in the local core (seed-actor token, then the ordinary create and approve routes) and takes the project's first admin, so `SYNC_CREDENTIAL_ID`, `SYNC_ADMIN_PERSON_ID` need no pasting. To link WhatsApp, open Services Kids → Administração → Integrações as the project admin and scan the QR there; a dev machine links a device only when its developer scans it. Beyond that, while `SYNC_PROJECT_ID` or `SERVICES_KIDS_APP_ID` is blank it finds both itself in the background from the Services Kids seed, so `/sync/sources` works without editing them; a filled value always wins). (`SERVICES_KIDS_ORIGIN`, sent as Origin on Services Kids writes, defaults to `http://localhost:5115`). Never point a development machine at the
 real MyKids. When the sync is cloned, `./run` gives services-kids-webapp `INTEGRATIONS_URL` (the sync's local URL), and
 its Vite proxy mounts it same-origin at `/sync`; without it there is no proxy and the webapp hides its sync section.
@@ -709,8 +755,8 @@ One terminal screen over every IPAlpha environment on this computer: the main wo
 `features/<slug>`. Per row: `./run` state (services up/total and the Oikos URL, the assigned one when ports moved),
 whether the tmux session `ipalpha-<slug>` (`ipalpha-main` for the main workspace) exists, the agents (claude, pi, codex,
 grok) whose working folder is inside it, uncommitted files and commits ahead of the default branch (all repositories),
-the branches checked out, and the open warden requests filed `from: <slug>` (skipped when `~/src/ipalpha-qa` is missing;
-override with `IPALPHA_QA_DIR`). It works from the main workspace or from any `features/<slug>`.
+the branches checked out, and the number of local QA notes marked `from: <slug>` in `requests/*/open/` (skipped when
+`~/src/ipalpha-qa` is missing; override with `IPALPHA_QA_DIR`). It works from the main workspace or from any `features/<slug>`.
 
 ```sh
 ./envs                 # picker: arrows, type to filter (name, branch, agent)
@@ -766,8 +812,8 @@ How it works: main checkouts are never touched (`git worktree`); unchanged servi
 (each web app owns its UI kit, so no library rebuilds them). `./publish` pushes `previews/<slug>/release.json` to deployment master (a throwaway worktree, retried
 on races, CI fields kept) and waits for CI's record commit — no CI token on laptops. Pushes use
 `--force-with-lease` against the tip this workspace pushed, so a teammate's push is never overwritten.
-`.env` files are kept out of commits. Sign in with the fixture accounts in
-`deployment/fixtures/2/README.md`. Previews only hold synthetic data (LGPD).
+`.env` files are kept out of commits. Previews hold only the synthetic people each repo seeds (LGPD); sign in with
+their sample phones (`core/persons-api/src/seed/known-people.ts`), codes in the preview mailbox.
 
 ## Troubleshooting
 

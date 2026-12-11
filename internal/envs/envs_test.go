@@ -56,7 +56,7 @@ func TestGatherRows(t *testing.T) {
 	os.MkdirAll(filepath.Join(qa, "requests", "github", "open"), 0o755)
 	os.WriteFile(filepath.Join(qa, "requests", "github", "open", "a.md"), []byte("from: forms\nneed: x\n"), 0o644)
 	os.WriteFile(filepath.Join(qa, "requests", "github", "open", "b.md"), []byte("from: forms (agent)\n"), 0o644)
-	os.WriteFile(filepath.Join(qa, "requests", "github", "open", "c.md"), []byte("from: warden (Kevyn)\n"), 0o644)
+	os.WriteFile(filepath.Join(qa, "requests", "github", "open", "c.md"), []byte("from: another-feature (Kevyn)\n"), 0o644)
 
 	fa, fo := filepath.Join(feat, "core/auth-api"), filepath.Join(feat, "core/oikos-webapp")
 	d := Deps{

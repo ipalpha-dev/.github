@@ -1,6 +1,6 @@
 // Package envs is the ./envs picker: one row per IPAlpha environment on this computer (the main
 // workspace and every features/<slug>), with ./run state, tmux session, agents working there, git
-// changes and open warden requests, plus the tmux commands that hop between them.
+// changes and local QA notes, plus the tmux commands that hop between them.
 package envs
 
 import (
@@ -49,7 +49,7 @@ type Row struct {
 	Agents   map[string]int
 	Dirty    int // uncommitted files over every repository
 	Ahead    int // commits ahead of the default branch over every repository
-	Requests int // open warden requests filed from this feature
+	Requests int // open QA notes filed from this feature
 }
 
 // Deps are the outside world; tests replace them.
@@ -255,7 +255,7 @@ func RunInfoOf(root string) RunInfo {
 	return info
 }
 
-// requestsByFrom counts open warden requests per `from:` first word.
+// requestsByFrom counts open QA notes per `from:` first word.
 func requestsByFrom(qa string) map[string]int {
 	out := map[string]int{}
 	if qa == "" {

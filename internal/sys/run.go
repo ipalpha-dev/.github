@@ -23,11 +23,18 @@ type Result struct {
 	Err    error
 }
 
+// gitSSH bounds every SSH connection git opens: a stalled GitHub connection fails within about a minute
+// instead of freezing the tool (a publish once sat 17 minutes on "fetching deployment").
+const gitSSH = "ssh -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=3"
+
 // Run executes the command, capturing combined output (bounded to the last 512 KiB).
 func (c Cmd) Run() Result {
 	cmd := exec.Command(c.Name, c.Args...)
 	cmd.Dir = c.Dir
 	cmd.Env = append(os.Environ(), c.Env...)
+	if c.Name == "git" && os.Getenv("GIT_SSH_COMMAND") == "" {
+		cmd.Env = append(cmd.Env, "GIT_SSH_COMMAND="+gitSSH)
+	}
 	buf := &tailBuffer{max: 512 * 1024}
 	var w io.Writer = buf
 	if c.Log != nil {

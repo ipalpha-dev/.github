@@ -318,6 +318,9 @@ func (e *Engine) Up(plan ports.Plan) error {
 	if res.Err != nil {
 		return e.upProblem(res.Output)
 	}
+	if problem := e.initReplicaSet(); problem != nil {
+		return problem
+	}
 	// One-shot job: create the buckets in RustFS when missing (idempotent; list in compose.yaml rustfs-init).
 	if res := e.compose(&plan, "run", "--rm", "--no-deps", "rustfs-init").Run(); res.Err != nil {
 		return &ui.Problem{Step: i18n.T("infra_step"), Cause: i18n.T("infra_bucket_failed"), Tail: ui.Tail(res.Output, 8), Fix: []string{i18n.T("infra_fix_logs")}}
@@ -448,8 +451,27 @@ func (e *Engine) Restart(service string) error {
 	return nil
 }
 
+// Mongo runs as a single-node replica set (rs0) so transactions work. Initiated once; a standalone run's data is kept.
+// The member is named by the container's own address: a client on a moved host port must not follow it (directConnection).
+const replicaSetJS = "try { rs.status() } catch (e) { if (e.codeName !== 'NotYetInitialized') throw e; rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: '127.0.0.1:27017' }] }) }; for (let i = 0; i < 150 && !db.hello().isWritablePrimary; i++) sleep(200); if (!db.hello().isWritablePrimary) throw new Error('no primary')"
+
+func (e *Engine) initReplicaSet() *ui.Problem {
+	c := credentials(e.W)
+	runtime := "docker"
+	if e.Runtime == Apple {
+		runtime = "container"
+	}
+	out, err := sys.Output("", runtime, "exec", e.Name+"-mongo", "mongosh", "--quiet", "--username", c["MONGO_USERNAME"], "--password", c["MONGO_PASSWORD"], "--authenticationDatabase", "admin", "--eval", replicaSetJS)
+	if err == nil {
+		return nil
+	}
+	tail := ui.Tail(out+"\n"+err.Error(), 8)
+	problem := ui.Problem{Step: i18n.T("infra_step"), Cause: i18n.T("infra_replset_failed"), Tail: tail, Fix: []string{i18n.T("infra_fix_logs")}}
+	return &problem
+}
+
 // MongoURI is the root connection string of this run (tools use it for local reconciles).
 func (e *Engine) MongoURI(plan ports.Plan) string {
 	c := credentials(e.W)
-	return fmt.Sprintf("mongodb://%s:%s@127.0.0.1:%d/?authSource=admin", c["MONGO_USERNAME"], c["MONGO_PASSWORD"], plan.Port("mongo"))
+	return fmt.Sprintf("mongodb://%s:%s@127.0.0.1:%d/?authSource=admin&directConnection=true", c["MONGO_USERNAME"], c["MONGO_PASSWORD"], plan.Port("mongo"))
 }

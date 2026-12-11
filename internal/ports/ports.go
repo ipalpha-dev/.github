@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/ipalpha-dev/tooling/internal/catalog"
 	"github.com/ipalpha-dev/tooling/internal/envfile"
@@ -141,9 +142,10 @@ func NewRewriter(plan Plan) Rewriter {
 
 var loopbackPort = regexp.MustCompile(`(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0):(\d{2,5})\b`)
 
-// Value rewrites loopback host:port pairs inside a value.
+// Value rewrites loopback host:port pairs inside a value. A Mongo URI whose port moved also gets directConnection=true:
+// the local replica set names its member by the container's port, and the client must stay on the moved one.
 func (r Rewriter) Value(v string) string {
-	return loopbackPort.ReplaceAllStringFunc(v, func(s string) string {
+	out := loopbackPort.ReplaceAllStringFunc(v, func(s string) string {
 		m := loopbackPort.FindStringSubmatch(s)
 		p, _ := strconv.Atoi(m[2])
 		if to, ok := r.from[p]; ok {
@@ -151,6 +153,14 @@ func (r Rewriter) Value(v string) string {
 		}
 		return s
 	})
+	if out == v || !strings.HasPrefix(out, "mongodb://") || strings.Contains(out, "directConnection=") {
+		return out
+	}
+	separator := "?"
+	if strings.Contains(out, "?") {
+		separator = "&"
+	}
+	return out + separator + "directConnection=true"
 }
 
 // Port maps a bare port value (PORT=3001).

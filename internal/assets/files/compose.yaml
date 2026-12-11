@@ -24,6 +24,15 @@ services:
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_USERNAME}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
+    # Single-node replica set (rs0): transactions need one. Auth with a replica set needs a key file; one node has no
+    # peer to share it with, so a fresh one is made at every start. ./run initiates the set once the container is healthy.
+    command:
+      - bash
+      - -c
+      - >-
+        head -c 512 /dev/urandom | base64 -w0 > /tmp/mongo-keyfile
+        && chmod 400 /tmp/mongo-keyfile && chown mongodb:mongodb /tmp/mongo-keyfile
+        && exec docker-entrypoint.sh mongod --replSet rs0 --keyFile /tmp/mongo-keyfile --bind_ip_all
     volumes:
       - mongo-data:/data/db
     healthcheck:
@@ -140,6 +149,28 @@ services:
       rustfs:
         condition: service_healthy
 
+  # One-shot (profile "face"), before the face service: only the detector and the recogniser of antelopev2 in the face-models
+  # volume (its landmark and gender/age models are never used), hash-checked, skipped when already there. Same script as
+  # internal/catalog FaceModelPackScript and the production initContainer.
+  face-model-pack:
+    profiles: ["face"]
+    image: alpine:3.20
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        set -eu
+        dir=/models/models/antelopev2
+        ok() { echo "4ab1d6435d639628a6f3e5008dd4f929edf4c4124b1a7169e1048f9fef534cdf  $$dir/glintr100.onnx
+        5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91  $$dir/scrfd_10g_bnkps.onnx" | sha256sum -c -s -; }
+        if ok; then exit 0; fi
+        mkdir -p "$$dir"
+        wget -q -O /tmp/pack.zip https://github.com/deepinsight/insightface/releases/download/v0.7/antelopev2.zip
+        unzip -o -j /tmp/pack.zip antelopev2/scrfd_10g_bnkps.onnx antelopev2/glintr100.onnx -d "$$dir"
+        rm -f /tmp/pack.zip
+        ok
+    volumes:
+      - face-models:/models
+
   # Optional (profile "face", on with `face=on` in settings or ./run --face): the core face service
   # (ipalpha-dev/face-service), the same image production runs. Stores nothing. Off = photos-api skips face indexing and search.
   face:
@@ -150,12 +181,15 @@ services:
     ports:
       - "127.0.0.1:${FACE_HOST_PORT:-8000}:8000"
     environment:
-      FACE_MODEL: buffalo_l
+      FACE_MODEL: antelopev2
       FACE_MODEL_ROOT: /app/data/insightface
       FACE_DET_SIZE: "640"
       FACE_MAX_BYTES: "8388608"
     volumes:
       - face-models:/app/data/insightface
+    depends_on:
+      face-model-pack:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)\""]
       interval: 10s

@@ -17,6 +17,9 @@ import (
 )
 
 // appleUp runs the same four services with Apple's `container` CLI (no compose there).
+// The same start as compose.yaml's mongo service: a fresh key file, then mongod as a single-node replica set.
+const mongoReplicaSetStart = "head -c 512 /dev/urandom | base64 -w0 > /tmp/mongo-keyfile && chmod 400 /tmp/mongo-keyfile && chown mongodb:mongodb /tmp/mongo-keyfile && exec docker-entrypoint.sh mongod --replSet rs0 --keyFile /tmp/mongo-keyfile --bind_ip_all"
+
 func (e *Engine) appleUp(plan ports.Plan) error {
 	c := credentials(e.W)
 	n := e.Name
@@ -34,7 +37,7 @@ func (e *Engine) appleUp(plan ports.Plan) error {
 			[]string{"/cpamc-simulator", "healthcheck"}},
 		{"mongo", []string{"--network", n, "--publish", fmt.Sprintf("127.0.0.1:%d:27017", plan.Port("mongo")),
 			"--env", "MONGO_INITDB_ROOT_USERNAME=" + c["MONGO_USERNAME"], "--env", "MONGO_INITDB_ROOT_PASSWORD=" + c["MONGO_PASSWORD"],
-			"--volume", n + "-mongo-data:/data/db", "mongo:8"},
+			"--volume", n + "-mongo-data:/data/db", "mongo:8", "bash", "-c", mongoReplicaSetStart},
 			[]string{"mongosh", "--quiet", "--username", c["MONGO_USERNAME"], "--password", c["MONGO_PASSWORD"], "--authenticationDatabase", "admin", "--eval", "db.adminCommand({ ping: 1 })"}},
 		{"redis", []string{"--network", n, "--publish", fmt.Sprintf("127.0.0.1:%d:6379", plan.Port("redis")),
 			"--volume", n + "-redis-data:/data", "redis:7-alpine", "redis-server", "--appendonly", "yes"},
@@ -57,12 +60,16 @@ func (e *Engine) appleUp(plan ports.Plan) error {
 			[]string{"curl", "-fsS", "http://127.0.0.1:9000/health/ready"}},
 	}
 	if e.W.Settings.Face {
+		// One-shot job first: the model pack in the face-models volume (skipped when it is there).
+		if out, err := sys.Output("", "container", "run", "--rm", "--volume", n+"-face-models:/models", catalog.FaceModelPackImage, "sh", "-c", catalog.FaceModelPackScript); err != nil {
+			return &ui.Problem{Step: i18n.T("infra_step"), Cause: i18n.T("infra_up_failed") + " (face model pack)", Tail: ui.Tail(out+"\n"+err.Error(), 8), Fix: []string{i18n.T("infra_fix_use_docker")}}
+		}
 		specs = append(specs, struct {
 			name  string
 			args  []string
 			ready []string
 		}{"face", []string{"--network", n, "--platform", "linux/amd64", "--publish", fmt.Sprintf("127.0.0.1:%d:8000", plan.Port("face")),
-			"--env", "FACE_MODEL=buffalo_l", "--env", "FACE_MODEL_ROOT=/app/data/insightface", "--env", "FACE_DET_SIZE=640", "--env", "FACE_MAX_BYTES=8388608",
+			"--env", "FACE_MODEL=" + catalog.FaceModel, "--env", "FACE_MODEL_ROOT=/app/data/insightface", "--env", "FACE_DET_SIZE=640", "--env", "FACE_MAX_BYTES=8388608",
 			"--volume", n + "-face-models:/app/data/insightface", catalog.FaceImage},
 			[]string{"python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"}})
 	}
@@ -113,6 +120,9 @@ func (e *Engine) appleUp(plan ports.Plan) error {
 		if !ok {
 			ui.Warning(i18n.T("infra_not_healthy_yet", s.name))
 		}
+	}
+	if problem := e.initReplicaSet(); problem != nil {
+		return problem
 	}
 	// One-shot job: create the buckets (photos, church e-mail images, documents) when missing (idempotent).
 	endpoint := "http://" + n + "-rustfs:9000"

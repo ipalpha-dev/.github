@@ -86,7 +86,7 @@ func TestRewriter(t *testing.T) {
 		"PORT":            "3205",
 		"AUTH_API_URL":    "http://127.0.0.1:3205",
 		"ISSUER":          "http://localhost:3205",
-		"MONGO_URI":       "mongodb://ipalpha:ipalpha@127.0.0.1:27117/auth?authSource=admin",
+		"MONGO_URI":       "mongodb://ipalpha:ipalpha@127.0.0.1:27117/auth?authSource=admin&directConnection=true",
 		"PERSONS_API_URL": "http://127.0.0.1:3102",
 		"REMOTE":          "https://auth.example.org:3005/x",
 		"ORIGINS":         "http://localhost:5110,http://localhost:5106",

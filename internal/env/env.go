@@ -269,6 +269,13 @@ func fillLocal(w *workspace.Workspace, r catalog.Repo, f *envfile.File) []string
 	if r.Name == "persons-api" {
 		fill("IMPORT_ROWS_KEY", randomB64(32))
 	}
+	if r.Name == "documents-api" {
+		// The Ed25519 key that signs every paper sheet's QR (Kevyn, 2026-12-07), generated once and kept: a new key would refuse the
+		// sheets already printed.
+		if key := newSyncPrivateKey(); key != "" {
+			fill("PAPER_SHEET_SIGNING_KEY", key)
+		}
+	}
 	if r.Name == "services-kids-api" {
 		// One Web Push (VAPID) P-256 key pair, generated once and kept: a new pair would drop every subscription.
 		pub, _ := f.Get("VAPID_PUBLIC_KEY")
@@ -313,9 +320,10 @@ func fillLocal(w *workspace.Workspace, r catalog.Repo, f *envfile.File) []string
 				set("AI_INVOKE_CALLER_SERVICE_IDS", merged)
 			}
 		}
-		// documents-api reads scanned agreements and persons-api checks synced photos through POST /internal/vision; same rule.
+		// documents-api reads scanned agreements, persons-api checks synced photos and photos-api checks profile photos before
+		// they become face references, through POST /internal/vision; same rule.
 		if cur, ok := f.Get("AI_VISION_CALLER_SERVICE_IDS"); ok {
-			if merged, changedList := addCSV(cur, "documents-api", "persons-api"); changedList {
+			if merged, changedList := addCSV(cur, "documents-api", "persons-api", "photos-api"); changedList {
 				set("AI_VISION_CALLER_SERVICE_IDS", merged)
 			}
 		}
@@ -408,8 +416,10 @@ var retiredScopes = map[string][]string{
 }
 
 const (
-	linkCheckClientID    = "developers-link-check"
-	linkCheckLocalSecret = "local-dev-link-check-secret-not-for-production"
+	linkCheckClientID      = "developers-link-check"
+	linkCheckLocalSecret   = "local-dev-link-check-secret-not-for-production"
+	comingOfAgeClientID    = "persons-coming-of-age"
+	comingOfAgeLocalSecret = "local-dev-coming-of-age-secret-not-for-production"
 )
 
 // SeedClient is one entry of auth-api's SEED_CLIENTS_JSON. AppID binds the client to an app
@@ -440,6 +450,9 @@ func SeedClients(w *workspace.Workspace) error {
 		if _, own := selfRegistering[r.Name]; own {
 			continue // its app seed creates AUTH_CLIENT_ID bound to the app; an unbound one would block that (409 clientExists)
 		}
+		if r.NoClient {
+			continue // its AUTH_CLIENT_ID, when set, is an app entry point (kids-api), never a core client
+		}
 		e := envfile.Read(filepath.Join(r.Path(w.Root), ".env"))
 		if e["AUTH_CLIENT_ID"] == "" || e["AUTH_CLIENT_SECRET"] == "" {
 			continue
@@ -453,14 +466,21 @@ func SeedClients(w *workspace.Workspace) error {
 	// developers-link-check has no repo of its own: it is the client of the daily link check that developers-api
 	// serves (POST /internal/link-check/run). Locally it is seeded with a fixed development secret so the
 	// documented manual curl works; production creates it by hand.
+	// persons-coming-of-age is the same for the daily coming of age that persons-api serves (POST /internal/links/come-of-age).
+	var jobs []SeedClient
 	for _, o := range ours {
 		if o.ServiceID == "developers-api" {
 			if scopes, ok := approved[linkCheckClientID]; ok {
-				ours = append(ours, SeedClient{ClientID: linkCheckClientID, Secret: linkCheckLocalSecret, ServiceID: linkCheckClientID, Scopes: scopes})
+				jobs = append(jobs, SeedClient{ClientID: linkCheckClientID, Secret: linkCheckLocalSecret, ServiceID: linkCheckClientID, Scopes: scopes})
 			}
-			break
+		}
+		if o.ServiceID == "persons-api" {
+			if scopes, ok := approved[comingOfAgeClientID]; ok {
+				jobs = append(jobs, SeedClient{ClientID: comingOfAgeClientID, Secret: comingOfAgeLocalSecret, ServiceID: comingOfAgeClientID, Scopes: scopes})
+			}
 		}
 	}
+	ours = append(ours, jobs...)
 	var current []map[string]any
 	if raw, _ := auth.Get("SEED_CLIENTS_JSON"); strings.TrimSpace(raw) != "" {
 		if err := json.Unmarshal([]byte(raw), &current); err != nil {

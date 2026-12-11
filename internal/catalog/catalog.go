@@ -90,6 +90,9 @@ var Repos = []Repo{
 	{Name: "services-kids-api", Kind: KindAPI, App: "services-kids", Port: 3017, Display: "Services Kids API"},
 	// Services Kids Windows label app (private repo, C# .NET): ./publish builds the zip and releases it to every campus.
 	{Name: "services-kids-printer-windows", Kind: KindPrinter, App: "services-kids", Display: "Services Kids Printer Windows"},
+	// Ipalpha kids (app outside core): kids-api is the parents' app backend, no data of its own; kids-app (below) calls it.
+	// Its AUTH_CLIENT_ID/SECRET are a confidential entry point of the Ipalpha kids app, created in IPAlpha Developers, not a tooling client.
+	{Name: "kids-api", Kind: KindAPI, App: "kids", Port: 3022, Display: "Kids API", NoClient: true},
 	// Services Kids totem (Flutter, kiosk at the Kids check-in) and Kids app (Flutter, parents): clone-only like the desktop repos.
 	{Name: "services-kids-totem", Kind: KindDesktop, App: "services-kids", Display: "Services Kids Totem"},
 	{Name: "kids-app", Kind: KindDesktop, App: "kids", Display: "Kids App"},
@@ -122,6 +125,27 @@ var Repos = []Repo{
 // FaceImage is the face service container ./run starts when face=on (built by Core's TeamCity from
 // ipalpha-dev/face-service; the same text is in internal/assets/files/compose.yaml).
 const FaceImage = "registry.kevyn.com.br/ip-alpha/core/face-service:0.1.0"
+
+// FaceModel is the model pack the face service runs (Kevyn, 2026-12-08: antelopev2, the most accurate under 2 s per image on
+// CPU). Production sets the same in deployment/base/core/face-service.yaml.
+const FaceModel = "antelopev2"
+
+// FaceModelPackImage runs FaceModelPackScript once before the face service starts, with the face-models volume at /models.
+const FaceModelPackImage = "alpine:3.20"
+
+// FaceModelPackScript puts only the detector and the recogniser of antelopev2 in the face-models volume (its landmark and
+// gender/age models are never used), checks their hashes, and does nothing when they are already there. The same script is
+// in internal/assets/files/compose.yaml (face-model-pack) and in the production initContainer.
+const FaceModelPackScript = `set -eu
+dir=/models/models/antelopev2
+ok() { echo "4ab1d6435d639628a6f3e5008dd4f929edf4c4124b1a7169e1048f9fef534cdf  $dir/glintr100.onnx
+5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91  $dir/scrfd_10g_bnkps.onnx" | sha256sum -c -s -; }
+if ok; then exit 0; fi
+mkdir -p "$dir"
+wget -q -O /tmp/pack.zip https://github.com/deepinsight/insightface/releases/download/v0.7/antelopev2.zip
+unzip -o -j /tmp/pack.zip antelopev2/scrfd_10g_bnkps.onnx antelopev2/glintr100.onnx -d "$dir"
+rm -f /tmp/pack.zip
+ok`
 
 // Infra service with a host port published by the container runtime.
 type Infra struct {
