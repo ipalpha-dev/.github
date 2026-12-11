@@ -925,6 +925,8 @@ func List(w *workspace.Workspace) []Entry {
 			e.State = firstNonEmpty(str(r["action"]), "publish") + "…"
 		case str(last["status"]) == "failed":
 			e.State = "failed"
+		case r["permanent"] == true:
+			e.State = "live"
 		case exp.IsZero():
 			e.State = "publishing"
 		case exp.Before(time.Now()):
@@ -933,6 +935,9 @@ func List(w *workspace.Workspace) []Entry {
 			e.State = "live"
 		}
 		e.Expires = firstNonEmpty(str(r["expiresAt"]), "-")
+		if r["permanent"] == true {
+			e.Expires = "never"
+		}
 		if !exp.IsZero() && exp.After(time.Now()) {
 			e.Expires += fmt.Sprintf(" (%dh)", int(time.Until(exp).Hours()+0.5))
 		}
