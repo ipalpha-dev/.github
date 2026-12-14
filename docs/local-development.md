@@ -628,7 +628,7 @@ Every core service that keeps person ids (and drive-api and virtual-assistant) g
 notifications-api, virtual-assistant) get `EXCHANGE_COSTS_USAGE_RECORDED=costs.usage.recorded`; dispatch-api gets
 `EXCHANGE_COSTS_CHANGED=costs-api.costs.changed`. auth-api gets `ipalpha:costs` in `AUTH_RESOURCE_AUDIENCES_JSON`; the local
 `costs-api` system client has `revocations:read`, `projects:read` and `organizations:snapshot`, and `dispatch-api` gains
-`organizations:snapshot`. Optional, no fallback: `SMS_PRICE_MICROS_SMSBARATO` / `SMS_PRICE_MICROS_COMTELE` (notifications-api).
+`organizations:snapshot`. Optional, no fallback: `SMS_PRICE_MICROS_ZENVIA` / `SMS_PRICE_MICROS_SMSBARATO` / `SMS_PRICE_MICROS_COMTELE` (notifications-api).
 Oikos proxies `/api/costs` to port 3021.
 
 ## Services Photo (app outside core)

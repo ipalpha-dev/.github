@@ -259,7 +259,7 @@ func setKeysCmd() *cobra.Command {
 				}
 			}
 			ui.Println(ui.InfoBox(i18n.T("set_keys_sms_title"), i18n.T("set_keys_sms_note")))
-			for _, k := range []struct{ key, label string }{{"SMSBARATO_KEY", "SMS Barato"}, {"COMTELE_TOKEN", "Comtele token"}} {
+			for _, k := range []struct{ key, label string }{{"ZENVIA_API_TOKEN", "Zenvia token"}, {"ZENVIA_SENDER", "Zenvia sender"}, {"SMSBARATO_KEY", "SMS Barato"}, {"COMTELE_TOKEN", "Comtele token"}} {
 				v, err := ui.Secret(k.label, i18n.T("set_keys_keep_blank"))
 				if err != nil {
 					return err
