@@ -83,6 +83,8 @@ var Repos = []Repo{
 	{Name: "ai-api", Kind: KindAPI, Port: 3008, Display: "AI"},
 	{Name: "developers-api", Kind: KindAPI, Port: 3009, Display: "Developers"},
 	{Name: "services-photo-api", Kind: KindAPI, App: "services-photo", Port: 3016, Display: "Services Photo API"},
+	// Leadership map (app outside core): public evaluation form + live map, /admin reset (login relay).
+	{Name: "leadership-map-api", Kind: KindAPI, App: "leadership-map", Port: 3027, Display: "Leadership Map API"},
 	// Services Photo desktop apps (private repos): ./pull and ./feature handle them, ./run and ./publish never do.
 	{Name: "services-photo-macos", Kind: KindDesktop, App: "services-photo", Display: "Services Photo macOS"},
 	{Name: "services-photo-windows", Kind: KindDesktop, App: "services-photo", Display: "Services Photo Windows"},
@@ -112,6 +114,7 @@ var Repos = []Repo{
 	{Name: "oikos-webapp", Kind: KindWeb, Port: 5110, Display: "Oikos Web"},
 	{Name: "developers-webapp", Kind: KindWeb, Port: 5111, Display: "Developers Web"},
 	{Name: "services-photo-webapp", Kind: KindWeb, App: "services-photo", Port: 5114, Display: "Services Photo Web"},
+	{Name: "leadership-map-webapp", Kind: KindWeb, App: "leadership-map", Port: 5120, Display: "Leadership Map Web"},
 	{Name: "services-kids-webapp", Kind: KindWeb, App: "services-kids", Port: 5115, Display: "Services Kids Web"},
 	// Acampa Kids (app outside core, own registry/TeamCity): also ./run processes. The backend is Bun (Hono), the
 	// frontend Vite; ports follow the catalog like every other app.
@@ -190,6 +193,7 @@ var WebBackend = map[string]string{
 	"oikos-webapp":          "persons-api",
 	"developers-webapp":     "developers-api",
 	"services-photo-webapp": "services-photo-api",
+	"leadership-map-webapp": "leadership-map-api",
 	"services-kids-webapp":  "services-kids-api",
 	"acampa-kids-frontend":  "acampa-kids-backend",
 }

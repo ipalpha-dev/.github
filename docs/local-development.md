@@ -612,6 +612,7 @@ block (or use `ipalpha config` > Ports inside the workspace), then `./stop` and 
 | acampa-kids-backend | 3020 | acampa-kids-frontend | 5117 |
 | costs-api | 3021 | services-kids-sync-api (private) | 3024 |
 | eklesia-sync-api | 3025 | kids-api | 3022 |
+| leadership-map-api | 3027 | leadership-map-webapp | 5120 |
 
 ## Person merge (Kevyn, 2026-11-19)
 
@@ -620,6 +621,14 @@ Every core service that keeps person ids (and drive-api and virtual-assistant) g
 ## Eklesia Sync API (core)
 
 `core/eklesia-sync-api` (port **3025**, MongoDB `eklesia_sync`, audience `ipalpha:eklesia-sync`) keeps the baked Eklesia member export and answers `GET /members/search?q=` for **sync tokens only**. auth-api registers the audience; Services Kids seed requests it on its external entry point. System client scopes: `revocations:read`, `persons:read`, `persons:write` and `persons:family-write`. It also consumes persons-api `person.changed` / `person.deleted` (`EXCHANGE_PERSON_CHANGED`, `EXCHANGE_PERSON_DELETED`, added by `./pull`) to open parent suggestions for stewards (Oikos home, mounted at `/api/eklesia-sync`).
+## Leadership Map (app outside core)
+
+`apps/leadership-map/leadership-map-api` (port **3027**, MongoDB `leadership_map`) and `apps/leadership-map/leadership-map-webapp`
+(**5120**, Vite; `/api` and the WebSocket `/api/socket.io` go to the API). Leaders answer and see the live map without
+signing in; `/admin` signs in through auth-api's login relay and only the project manager (`admin`) or the church superuser
+may reset the answers. The API runs as a **single instance**. Like Services Photo, the tooling does not seed the app: register
+it, create its project, then paste `AUTH_CLIENT_ID`, `AUTH_CLIENT_SECRET`, `RELAY_CLIENT_ID`, `RELAY_ENTRY_POINT` and
+`PROJECT_ID` into `leadership-map-api/.env`. The API refuses to boot while they are blank. `GOOGLE_FORM_URL` is optional.
 
 ## Costs API (billing service, core)
 
