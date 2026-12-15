@@ -278,6 +278,11 @@ gains `documents:read` and `schedule:read`. places-api gets `AUDIT_RETENTION_DAY
 are kept). Acampa Kids' backend is an `./run` process (see "Acampa Kids" below); its `IPALPHA_SCHEDULE_API_URL`,
 `IPALPHA_PLACES_API_URL` and `IPALPHA_PHOTOS_API_URL` are filled in its own `.env`.
 
+The photo search (a family sends a picture to find their kid in one project's photos) adds, as a missing key only, photos-api
+`PHOTO_SEARCH_TRIAL=true`: while it is on, each sent picture and what it found are kept for the superuser; `false` deletes
+them. Every face of every photo is stored with its embedding (naming nobody); links to people are rebuilt without the face
+service, so they work with `./run` alone once the photos were scanned with `--face`.
+
 Device face sign-in (Services Kids totem) adds, as missing keys only: auth-api `PHOTOS_API_URL` (photos-api's local URL; empty
 makes `POST /device/face-sign-in` answer 503 `facesUnavailable`) and `FACE_IDENTIFY_MARGIN=0.08`; photos-api `FACE_IDENTIFY_MIN=0.45`;
 notifications-api `PUSH_PROVIDER=log` (accepts and logs every push locally; `fcm` needs `FCM_PROJECT_ID` and `FCM_SERVICE_ACCOUNT_JSON`) with
