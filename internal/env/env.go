@@ -289,9 +289,9 @@ func fillLocal(w *workspace.Workspace, r catalog.Repo, f *envfile.File) []string
 		fill("VAPID_SUBJECT", "mailto:dev@example.test")
 	}
 	if r.Name == "dispatch-api" {
-		// An existing list is kept; only the local origins of newer web apps are appended (IPAlpha Sign).
+		// An existing list is kept; only the local origins of newer web apps are appended (IPAlpha Sign; the auth, Services Photo and Services Kids code screens hear "not sent").
 		if cur, ok := f.Get("SOCKET_ALLOWED_ORIGINS"); ok {
-			if merged, changedList := addCSV(cur, "http://localhost:5113", "http://localhost:5116"); changedList {
+			if merged, changedList := addCSV(cur, "http://localhost:5113", "http://localhost:5116", "http://localhost:5100", "http://localhost:5114", "http://localhost:5115"); changedList {
 				set("SOCKET_ALLOWED_ORIGINS", merged)
 			}
 		}

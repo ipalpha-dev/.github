@@ -19,6 +19,10 @@ Register each environment’s exact origins and OAuth callbacks independently. T
 
 Existing TeamCity app/core deployments and the `overlays/production*` manifests target the `.dev` test environment. The existing manual **Services Kids Sync — Deploy** is production-only and uses `overlays/ipalpha-prod-services-kids-sync`; it does not provision credentials, copy data or pair WhatsApp. `./publish` does not automatically deploy the independent `.com.br` environment. Production manifests and operating instructions are in `deployment/overlays/ipalpha-prod-*` and `deployment/PRODUCTION.md`. No additional pipeline is configured. The church’s Wix website and Google email are separate and unchanged.
 
+## Personal notification history
+
+`EXCHANGE_INBOX_CHANGED=notifications-api.inbox.changed` is required by notifications-api and dispatch-api. The Kids backend uses `DISPATCH_API_URL=http://127.0.0.1:3007` (origin only) and its confidential entry point needs `ipalpha:dispatch` and `ipalpha:notifications`. Set `APP_SERVICES_KIDS_APP_ID` to the local Services Kids sender and `PUSH_DEVICE_APP_LINKS` in notifications-api to `<Kids app id>=kids-hub`. Missing sender configuration excludes sender notices; it never opens history to every app. Setup and pull add missing keys without changing existing values. History starts with new events and does not require FCM.
+
 ## Responsibility invitations
 
 The environment fallbacks provide `APPS_API_URL` to persons-api and `EXCHANGE_RESPONSIBILITY_INVITED=persons-api.responsibility.invited` to persons-api and notifications-api. `./pull`/setup add missing keys without replacing local values. For existing local environments, rerun setup before starting these services. Register `links.responsibilityConfirmationUrl` for the app; the Services Kids registration payload uses its configured web origin plus `/responsibility`. Explicit local `ALLOW_LOOPBACK_URIS=true` accepts this loopback callback; production requires HTTPS on the app's registered public origin. No new system-token permission is required.
@@ -251,6 +255,11 @@ notifications-api always uses Mailpit locally (`MAIL_PROVIDER=mailpit`, `SMS_PRO
 vendor keys exist; SMS appear as `[SMS]` e-mails. Mailpit binds to loopback, keeps ≤ 200 messages for 24 h,
 no persistent volume. Use synthetic recipients only.
 
+SMS delivery checks: notifications-api publishes `EXCHANGE_SMS_SENT=notifications-api.sms.sent` (required at boot) for every
+SMS Zenvia, SMS Barato or Comtele accepted, and consumes it to ask whether it arrived, sending a message that did not
+arrive again through the next provider. Mailpit sends are not followed, so locally the queue stays empty.
+`ZENVIA_WEBHOOK_SECRET` (optional, empty locally) turns on Zenvia's status webhook at `/webhooks/zenvia`.
+
 ### Local photos (RustFS and the face service)
 
 photos-api stores files in **RustFS**, the S3-compatible store production uses (`rustfs/rustfs:1.0.1`). It runs
@@ -288,14 +297,16 @@ makes `POST /device/face-sign-in` answer 503 `facesUnavailable`) and `FACE_IDENT
 notifications-api `PUSH_PROVIDER=log` (accepts and logs every push locally; `fcm` needs `FCM_PROJECT_ID` and `FCM_SERVICE_ACCOUNT_JSON`) with
 empty `FCM_PROJECT_ID`, `FCM_SERVICE_ACCOUNT_JSON` and `PUSH_DEVICE_APP_LINKS` (set it to `<Kids app appId>=kids-hub` so Services Kids can push the families' check-in/check-out notices to the Kids app); services-kids-api empty `FACE_CONSENT_VERSION` and
 `FACE_CONSENT_DOCUMENT` (set the version to ask the face-recognition consent at registration). The Flutter apps `services-kids-totem` and
-`kids-app` are not run by `./run` and have no port. Its Flutter sign-in calls auth-api directly; everything about the kids goes through
+`kids-app` are not run by `./run` and have no port. `./pull` also checks out `core/ipalpha-auth-flutter` when accessible.
+Kids needs that checkout for the official button: run `flutter pub get` in `apps/kids/kids-app` with both repos present.
+Its native sign-in calls auth-api directly; everything about the kids goes through
 `apps/kids/kids-api` (**Kids API**, port **3022**, NestJS, no database). The app first trades its identity token at auth-api for a
 token of its own backend (`resource=app:<Ipalpha kids appId>`); kids-api checks that DPoP-bound token, exchanges it at auth-api `POST /oauth/token`
 (backend token exchange) for a 60 s token of the route's core API (persons-api, or notifications-api for push) and forwards the
 request; the update check goes to apps-api without a token. `./pull` writes its `.env` from the fallback (`NOTIFICATIONS_API_URL`,
 `APPS_API_URL` arrive as added keys) with `KIDS_APP_ID`,
 `AUTH_CLIENT_ID` and `AUTH_CLIENT_SECRET` blank (routes answer 503 `notConfigured` until set): fill in the Ipalpha kids app id of your local core and a
-confidential entry point of that app approved for `ipalpha:persons` and `ipalpha:notifications` (IPAlpha Developers), never a tooling client. The app needs `--dart-define=APP_ID=<that app id>`: its kids-api token is the exchange for `app:<APP_ID>`. Point the app at it with `--dart-define=KIDS_API=http://localhost:3022/api`. Local auth starts with `AUTH_NATIVE_ROLE_TARGETS_JSON='[]'`; it grants no receiving-app role tokens (Services Kids' `crianca`) until the operator sets the exact native entry point, receiving app, project and role mappings (the ids of the local core). `./pull` supplies the empty default on fresh setups.
+confidential entry point of that app approved for `ipalpha:persons`, `ipalpha:notifications` and `ipalpha:dispatch` (IPAlpha Developers), never a tooling client. The app needs `--dart-define=APP_ID=<that app id>`: its kids-api token is the exchange for `app:<APP_ID>`. Point the app at it with `--dart-define=KIDS_API=http://localhost:3022/api`. Local auth starts with `AUTH_NATIVE_ROLE_TARGETS_JSON='[]'`; it grants no receiving-app role tokens (Services Kids' `crianca`) until the operator sets the exact native entry point, receiving app, project and role mappings (the ids of the local core). `./pull` supplies the empty default on fresh setups.
 
 Oikos reaches photos-api at `/api/photos` through its Vite proxy; `./run` hands it `PHOTOS_API_URL` for the port of
 the run, like every other API.
@@ -481,13 +492,14 @@ sign-api's old `appId` from `SEED_CLIENTS_JSON`; every other scope you added is 
    TeamCity builds its image.
 
 **Services Kids label app** (`-f services-kids-printer-windows`, Kevyn's Mac on the home internet only). The AI picks the
-version and the commit message and writes the release notes (Portuguese, shown on the PCs' "Nova versão disponível" banner).
+version and the commit message and writes the release notes (Portuguese, shown on the sign-in screen's "Nova versão disponível" card).
 First `./publish` reads production through `ipalpha-agent` (read key, no Touch ID): off the allowed internet it stops there,
 before any commit, and the version must be newer than every live release. Then it sets `<Version>` in
 `ServicesKids.Printer.App.csproj`, runs `build.sh <version>` (tests, then the win-x64 zip; a failure puts the version
 back and pushes nothing), commits, tags `v<version>` (annotated, with the notes) and pushes. Two Touch IDs follow: the
 upload into the project Drive folder "App de etiquetas", then publish and release to every campus; it ends by checking
-that `GET /api/printer-releases` shows the new version as current. Every PC updates itself. If the upload or the release
+that `GET /api/printer-releases` shows the new version as current. Each PC offers it on its sign-in screen ("Atualizar
+agora" or "Depois"); a PC someone is signed in to keeps its version until the next sign-in screen. If the upload or the release
 fails after the push, `./publish --resume -f services-kids-printer-windows` ships the tagged version again.
 
 `-d` shows the plan and offers to apply exactly that plan · `-f <repo>` one repo · `--engine/--model` one-off

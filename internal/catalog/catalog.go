@@ -95,7 +95,8 @@ var Repos = []Repo{
 	// Ipalpha kids (app outside core): kids-api is the parents' app backend, no data of its own; kids-app (below) calls it.
 	// Its AUTH_CLIENT_ID/SECRET are a confidential entry point of the Ipalpha kids app, created in IPAlpha Developers, not a tooling client.
 	{Name: "kids-api", Kind: KindAPI, App: "kids", Port: 3022, Display: "Kids API", NoClient: true},
-	// Services Kids totem (Flutter, kiosk at the Kids check-in) and Kids app (Flutter, parents): clone-only like the desktop repos.
+	// Flutter checkouts are clone-only. Kids resolves the sign-in package by workspace path.
+	{Name: "ipalpha-auth-flutter", Kind: KindDesktop, Display: "IPAlpha Auth Flutter"},
 	{Name: "services-kids-totem", Kind: KindDesktop, App: "services-kids", Display: "Services Kids Totem"},
 	{Name: "kids-app", Kind: KindDesktop, App: "kids", Display: "Kids App"},
 	// Services Kids exceptional sync (private repo, temporary: MyKids / WhatsApp / Google Forms import). Uses its sync
