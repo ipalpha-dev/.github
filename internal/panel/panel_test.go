@@ -108,7 +108,8 @@ func TestPanelSectionsUseCoreFrontendsGroupedAppsThenInfrastructure(t *testing.T
 // Clicking a row selects the process printed on it.
 func TestRowAt(t *testing.T) {
 	m := fakeModel(t, 0)
-	m.Update(tea.WindowSizeMsg{Width: 140, Height: 60})
+	// tall enough for every catalog process plus the help line
+	m.Update(tea.WindowSizeMsg{Width: 140, Height: 80})
 	v := m.View()
 	lines := strings.Split(v, "\n")
 	for y, line := range lines {
