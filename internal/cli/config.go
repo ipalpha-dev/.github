@@ -258,6 +258,11 @@ func setSetting(s *workspace.Settings, key, value string) error {
 		s.Registry = value
 	case "face":
 		s.Face = value == "on" || value == "true" || value == "1"
+	case "preview_data":
+		if workspace.NormalizePreviewData(value) == "" {
+			return ui.NewProblem("config", i18n.T("config_bad_value", key, value), "snapshot | sample | empty")
+		}
+		s.PreviewData = workspace.NormalizePreviewData(value)
 	case "seed":
 		if workspace.NormalizeSeed(value) == "" {
 			return ui.NewProblem("config", i18n.T("config_bad_value", key, value), "on | off")

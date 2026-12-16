@@ -104,7 +104,8 @@ func (c *Controller) openRemembered() {
 	for time.Now().Before(deadline) {
 		pending := 0
 		for _, p := range c.Procs {
-			if !c.shouldOpen(p.Spec) {
+			sp := p.LaunchSpec()
+			if !c.shouldOpen(&sp) {
 				continue
 			}
 			c.mu.Lock()
@@ -114,9 +115,9 @@ func (c *Controller) openRemembered() {
 				continue
 			}
 			pending++
-			probe := p.Spec.ReadyURL
+			probe := sp.ReadyURL
 			if probe == "" {
-				probe = p.Spec.URL
+				probe = sp.URL
 			}
 			resp, err := client.Get(probe)
 			if err != nil {
@@ -127,8 +128,8 @@ func (c *Controller) openRemembered() {
 				c.mu.Lock()
 				c.opened[p.Spec.ID] = true
 				c.mu.Unlock()
-				if err := sys.OpenURL(p.Spec.URL); err != nil {
-					p.Note(i18n.T("panel_open_failed", p.Spec.URL))
+				if err := sys.OpenURL(sp.URL); err != nil {
+					p.Note(i18n.T("panel_open_failed", sp.URL))
 				}
 			}
 		}
@@ -174,18 +175,7 @@ func (c *Controller) Toggle(p *Proc) string {
 		c.recordPIDs()
 		return i18n.T("panel_stopped", p.Spec.Name)
 	}
-	if p.Spec.Missing != "" {
-		return p.Spec.Missing
-	}
-	if msg := c.ensurePort(p); msg != "" {
-		p.Note(msg)
-	}
-	p.Start(c.Events, c.LogDir)
-	if p.Spec.Kind == KindWeb {
-		c.remember(p.Spec.ID, true)
-	}
-	c.recordPIDs()
-	return i18n.T("panel_started", p.Spec.Name)
+	return c.startService(p, false)
 }
 
 // Restart restarts a row (infra: the container).
@@ -197,10 +187,36 @@ func (c *Controller) Restart(p *Proc) string {
 		p.Restart(c.Events, c.LogDir)
 		return i18n.T("panel_restarted", p.Spec.Name)
 	}
-	if p.Spec.Missing != "" {
-		return p.Spec.Missing
+	return c.startService(p, true)
+}
+
+// Read only this row, without rerunning setup or changing its environment files.
+func (c *Controller) reloadService(p *Proc) string {
+	repo, _ := catalog.Get(p.Spec.ID)
+	plan := c.S.Plan
+	rw := ports.NewRewriter(plan)
+	fresh := serviceSpec(c.S.W, repo, plan, rw)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.Spec.Missing = fresh.Missing
+	if fresh.Missing != "" {
+		return fresh.Missing
 	}
-	p.Stop()
+	p.Spec.Command, p.Spec.Args = fresh.Command, fresh.Args
+	p.Spec.Env, p.Spec.Refs = fresh.Env, fresh.Refs
+	p.Spec.Port, p.Spec.URL, p.Spec.ReadyURL = fresh.Port, fresh.URL, fresh.ReadyURL
+	return ""
+}
+
+func (c *Controller) startService(p *Proc, restart bool) string {
+	if missing := c.reloadService(p); missing != "" {
+		return missing
+	}
+	message := "panel_started"
+	if restart {
+		p.Stop()
+		message = "panel_restarted"
+	}
 	if msg := c.ensurePort(p); msg != "" {
 		p.Note(msg)
 	}
@@ -209,7 +225,7 @@ func (c *Controller) Restart(p *Proc) string {
 		c.remember(p.Spec.ID, true)
 	}
 	c.recordPIDs()
-	return i18n.T("panel_restarted", p.Spec.Name)
+	return i18n.T(message, p.Spec.Name)
 }
 
 // StopRemember stops a row and forgets a web app/page for the next ./run.
@@ -234,32 +250,36 @@ func (c *Controller) StopRemember(p *Proc) string {
 
 // Open opens a row's page and remembers it.
 func (c *Controller) Open(p *Proc) string {
-	if p.Spec.URL == "" {
-		return i18n.T("panel_no_page", p.Spec.Name)
-	}
 	if p.Spec.Kind == KindWeb {
 		if st, _, _, _, _ := p.Snapshot(); st != Running && st != Starting {
 			c.Toggle(p)
 		}
 	}
-	c.remember(p.Spec.Browser(), true)
+	sp := p.LaunchSpec()
+	if sp.Missing != "" {
+		return sp.Missing
+	}
+	if sp.URL == "" {
+		return i18n.T("panel_no_page", sp.Name)
+	}
+	c.remember(sp.Browser(), true)
 	go func() {
 		deadline := time.Now().Add(60 * time.Second)
 		for time.Now().Before(deadline) {
-			if resp, err := http.Get(p.Spec.ReadyURL); err == nil {
+			if resp, err := http.Get(sp.ReadyURL); err == nil {
 				resp.Body.Close()
 				break
 			}
-			if p.Spec.ReadyURL == "" {
+			if sp.ReadyURL == "" {
 				break
 			}
 			time.Sleep(500 * time.Millisecond)
 		}
-		if err := sys.OpenURL(p.Spec.URL); err != nil {
-			p.Note(i18n.T("panel_open_failed", p.Spec.URL))
+		if err := sys.OpenURL(sp.URL); err != nil {
+			p.Note(i18n.T("panel_open_failed", sp.URL))
 		}
 	}()
-	return i18n.T("panel_opening", p.Spec.URL)
+	return i18n.T("panel_opening", sp.URL)
 }
 
 // ensurePort moves a stopped process to a free port when its port was taken meanwhile.
@@ -277,6 +297,9 @@ func (c *Controller) ensurePort(p *Proc) string {
 func (c *Controller) FixPort(p *Proc) string {
 	if p.Spec.Port == 0 || p.Spec.Kind == KindInfra {
 		return i18n.T("panel_no_port", p.Spec.Name)
+	}
+	if missing := c.reloadService(p); missing != "" {
+		return missing
 	}
 	p.Stop()
 	msg := c.movePort(p)
@@ -313,8 +336,10 @@ func (c *Controller) movePort(p *Proc) string {
 		if ns == nil || q.Spec.Kind == KindInfra {
 			continue
 		}
+		q.mu.Lock()
 		refsOld := q.Spec.Refs[old]
 		q.Spec.Env, q.Spec.Refs, q.Spec.Port, q.Spec.URL, q.Spec.ReadyURL = ns.Env, ns.Refs, ns.Port, ns.URL, ns.ReadyURL
+		q.mu.Unlock()
 		if refsOld && q != p {
 			if st, _, _, _, _ := q.Snapshot(); st == Running || st == Starting {
 				affected = append(affected, q.Spec.Name)
@@ -333,6 +358,9 @@ func (c *Controller) movePort(p *Proc) string {
 func (c *Controller) KillPortHolder(p *Proc) string {
 	if p.Spec.Port == 0 || p.Spec.Kind == KindInfra {
 		return i18n.T("panel_no_port", p.Spec.Name)
+	}
+	if missing := c.reloadService(p); missing != "" {
+		return missing
 	}
 	own := p.PID()
 	p.Stop()

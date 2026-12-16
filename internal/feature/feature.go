@@ -323,7 +323,7 @@ func New(w *workspace.Workspace, slug string, self string, seed string, material
 	}
 	rec := Record{"schemaVersion": 1, "feature": slug, "namespace": "ipalpha-feat-" + slug, "owner": owner,
 		"baselineRelease": map[string]any{"id": nil, "deploymentCommit": depBase},
-		"repositories":    reposMap, "images": map[string]any{}, "seed": map[string]any{"version": 1, "digest": nil}, "seedData": fs.SeedOn(),
+		"repositories":    reposMap, "images": map[string]any{}, "seed": map[string]any{"version": 1, "digest": nil}, "seedData": fs.PreviewSeedData(),
 		"hosts": Hosts(slug), "generation": 0, "createdAt": now(), "expiresAt": nil, "teamcityBuild": nil}
 	if err := rec.Save(filepath.Join(fw.Dir(), "release.json")); err != nil {
 		rollback()
@@ -490,10 +490,7 @@ func Publish(w *workspace.Workspace, slug string, wait, dryRun bool, commit Comm
 		return err
 	}
 	branch := "feat/" + slug
-	seedData, err := previewSeed(froot, dryRun)
-	if err != nil {
-		return err
-	}
+	seedData := previewData(froot)
 	reposMap := rec.Repositories()
 	for _, r := range catalog.Repos {
 		dir := r.Path(froot)
@@ -564,7 +561,7 @@ func Publish(w *workspace.Workspace, slug string, wait, dryRun bool, commit Comm
 		r["generation"] = gen + 1
 		r["action"] = "publish"
 		r["requestedAt"] = requested
-		r["seedData"] = seedData // the preview request carries the workspace's seed choice; deployment wires SEED_DATA/IPALPHA_ENV from it
+		r["seedData"] = seedData // the workspace's preview_data: deployment restores the snapshot or wires SEED_DATA/IPALPHA_ENV from it
 		images, _ := r["images"].(map[string]any)
 		if images == nil {
 			images = map[string]any{}
@@ -586,26 +583,14 @@ func Publish(w *workspace.Workspace, slug string, wait, dryRun bool, commit Comm
 	return Wait(main, slug, sha, requested, "publish")
 }
 
-// previewSeed is the seed choice a preview request carries: the feature workspace's seed=on|off. A workspace that
-// never chose is asked now (Enter = yes; unattended = yes) and remembers the answer.
-func previewSeed(froot string, dryRun bool) (bool, error) {
+// previewData is what a preview request carries in `seedData`: the feature workspace's preview_data (default the
+// anonymized production snapshot; `ipalpha config set preview_data sample|empty` for fictional data or none).
+func previewData(froot string) any {
 	fw, err := workspace.Open(froot)
 	if err != nil {
-		return true, nil
+		return "snapshot"
 	}
-	if !fw.Settings.SeedAsked() && !dryRun {
-		on := true
-		if ui.Interactive() {
-			if on, err = ui.Confirm(i18n.T("setup_seed"), i18n.T("setup_seed_desc"), true); err != nil {
-				return false, err
-			}
-		}
-		fw.Settings.SetSeed(on)
-		if err := fw.Save(); err != nil {
-			return false, err
-		}
-	}
-	return fw.Settings.SeedOn(), nil
+	return fw.Settings.PreviewSeedData()
 }
 
 func git(dir string, args ...string) error {

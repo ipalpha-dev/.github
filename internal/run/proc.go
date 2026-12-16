@@ -70,6 +70,13 @@ type Event struct {
 // NewProc wraps a spec.
 func NewProc(s *Spec) *Proc { return &Proc{Spec: s} }
 
+// LaunchSpec snapshots the row while the panel may be refreshing its settings.
+func (p *Proc) LaunchSpec() Spec {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return *p.Spec
+}
+
 // Snapshot of the visible state.
 func (p *Proc) Snapshot() (State, int, bool, bool, *Crash) {
 	p.mu.Lock()
@@ -183,9 +190,10 @@ func (p *Proc) Start(events chan<- Event, logDir string) {
 		p.mu.Unlock()
 		return
 	}
-	if p.Spec.Missing != "" {
+	launch := *p.Spec
+	if launch.Missing != "" {
 		p.mu.Unlock()
-		p.Note(p.Spec.Missing)
+		p.Note(launch.Missing)
 		return
 	}
 	p.state = Starting
@@ -207,9 +215,10 @@ func (p *Proc) Start(events chan<- Event, logDir string) {
 			p.mu.Unlock()
 		}
 	}
-	c := exec.Command(p.Spec.Command, p.Spec.Args...)
-	c.Dir = p.Spec.Dir
-	c.Env = append(os.Environ(), p.Spec.Env...)
+	c := exec.Command(launch.Command, launch.Args...)
+	c.Dir = launch.Dir
+	inherited := os.Environ()
+	c.Env = append(inherited, launch.Env...)
 	c.Env = append(c.Env, "FORCE_COLOR=1", "IPALPHA_PANEL=1")
 	sys.Detach(c)
 	stdout, _ := c.StdoutPipe()
@@ -217,7 +226,7 @@ func (p *Proc) Start(events chan<- Event, logDir string) {
 	if err := c.Start(); err != nil {
 		p.mu.Lock()
 		p.state, p.exit = Exited, 1
-		p.crash = &Crash{Summary: i18n.T("crash_start_failed", err.Error()), Fix: startFix(p.Spec.Command)}
+		p.crash = &Crash{Summary: i18n.T("crash_start_failed", err.Error()), Fix: startFix(launch.Command)}
 		p.mu.Unlock()
 		p.append(i18n.T("crash_start_failed", err.Error()))
 		send(events, Event{ID: p.Spec.ID, Exit: true})
@@ -235,8 +244,8 @@ func (p *Proc) Start(events chan<- Event, logDir string) {
 	wg.Add(2)
 	go func() { defer wg.Done(); p.pump(stdout, events) }()
 	go func() { defer wg.Done(); p.pump(stderr, events) }()
-	if p.Spec.ReadyURL != "" && p.Spec.Kind != KindInfra {
-		go p.readiness(gen)
+	if launch.ReadyURL != "" && launch.Kind != KindInfra {
+		go p.readiness(gen, launch.ReadyURL)
 	}
 	go func() {
 		wg.Wait()
@@ -299,7 +308,7 @@ func (p *Proc) pump(r io.Reader, events chan<- Event) {
 	}
 }
 
-func (p *Proc) readiness(gen int) {
+func (p *Proc) readiness(gen int, url string) {
 	client := &http.Client{Timeout: 1500 * time.Millisecond, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for {
 		p.mu.Lock()
@@ -309,7 +318,7 @@ func (p *Proc) readiness(gen int) {
 			return
 		}
 		ok := false
-		if resp, err := client.Get(p.Spec.ReadyURL); err == nil {
+		if resp, err := client.Get(url); err == nil {
 			ok = resp.StatusCode >= 200 && resp.StatusCode < 400
 			resp.Body.Close()
 		}

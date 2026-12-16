@@ -284,6 +284,17 @@ func apiEnv(w *workspace.Workspace, r catalog.Repo, plan ports.Plan, rw ports.Re
 	// or send real keys to a simulator. Real mode preserves the selected gateway URL verbatim.
 	gatewayURL := vals["AI_BASE_URL"]
 	refs := rw.Env(vals)
+	// Panel restarts bypass setup. Keep local delivery on this run's Mailpit.
+	if r.Name == "notifications-api" {
+		vals["SMS_PROVIDER"] = "mailpit"
+		vals["MAIL_PROVIDER"] = "mailpit"
+		mailpit := plan.Port("mailpit")
+		vals["MAILPIT_URL"] = urlOf(mailpit)
+		refs[mailpit] = true
+		if vals["DEPLOYMENT_ENVIRONMENT"] != "test" {
+			vals["DEPLOYMENT_ENVIRONMENT"] = "development"
+		}
+	}
 	if r.Name == "ai-api" {
 		if w.Settings.Gateway() == "simulator" {
 			vals["AI_BASE_URL"] = urlOf(plan.Port("cpamc")) + "/v1"
@@ -460,68 +471,79 @@ func buildSpecs(w *workspace.Workspace, eng *infra.Engine, plan ports.Plan, rw p
 		}
 		specs = append(specs, sp)
 	}
-	webBin := filepath.Join(w.Dir(), "bin", "web-dev.mjs")
 	for _, r := range catalog.Repos {
 		if !r.Runs() {
 			continue
 		}
-		dir := r.Path(w.Root)
-		sp := &Spec{ID: r.Name, Name: r.Label(), Group: r.App, Dir: dir, Port: plan.Port(r.Name), PortKey: r.Name}
-		if !r.IsWeb() {
-			sp.Kind = KindAPI
-			sp.Env, sp.Refs = apiEnv(w, r, plan, rw)
-			if r.IsGo(dir) {
-				// Go core service: `go run` recompiles on every start, so the r key is the hot reload. No Node
-				// environment; the process group kill (sys.Cmd) takes the compiled child down with go run.
-				sp.Command, sp.Args = sys.Go(), []string{"run", "./cmd/" + r.Name}
-			} else if r.Runtime == "bun" {
-				// Acampa Kids backend: Bun (Hono), `bun run dev` (watch mode), no Node environment.
-				sp.Command, sp.Args = "bun", []string{"run", "dev"}
-			} else {
-				sp.Env = append(sp.Env, sys.NodeEnv()...)
-				sp.Command, sp.Args = sys.Npm(), []string{"run", "--silent", startScript(dir)}
-			}
-			sp.ReadyURL = urlOf(sp.Port) + "/ready"
-			sp.Autostart = true
-		} else {
-			sp.Kind = KindWeb
-			sp.Env, sp.Refs = webEnv(w, r, plan, rw)
-			sp.Env = append(sp.Env, sys.NodeEnv()...)
-			sp.Command, sp.Args = "node", []string{webBin}
-			sp.URL = "http://localhost:" + strconv.Itoa(sp.Port) + "/"
-			for _, value := range sp.Env {
-				if strings.HasPrefix(value, "IPALPHA_WEB_URL=") {
-					sp.URL = strings.TrimRight(strings.TrimPrefix(value, "IPALPHA_WEB_URL="), "/") + "/"
-				}
-			}
-			sp.ReadyURL = sp.URL
-			sp.Autostart = w.Settings.BrowserSelected(r.Name)
-		}
-		switch {
-		case !exists(dir):
-			sp.Missing = i18n.T("run_missing_repo", r.Rel())
-			sp.Autostart = false
-		case r.Lang == "go" && !exists(filepath.Join(dir, "package.json")) && !exists(filepath.Join(dir, "go.mod")):
-			sp.Missing = i18n.T("run_missing_gomod", r.Rel())
-			sp.Autostart = false
-		case r.IsGo(dir) && !deps.GoInstalled():
-			sp.Missing = i18n.T("run_missing_go", r.Label())
-			sp.Autostart = false
-		case !r.IsGo(dir) && !exists(filepath.Join(dir, "package.json")):
-			sp.Missing = i18n.T("run_missing_package", r.Rel())
-			sp.Autostart = false
-		case r.Runtime == "bun" && !deps.BunInstalled():
-			sp.Missing = i18n.T("run_missing_bun", r.Label())
-			sp.Autostart = false
-		case !r.IsWeb():
-			if key := unconfiguredKey(r, sp.Env); key != "" {
-				sp.Missing = i18n.T("run_missing_config", key, r.Rel())
-				sp.Autostart = false
-			}
-		}
+		sp := serviceSpec(w, r, plan, rw)
 		specs = append(specs, sp)
 	}
 	return specs
+}
+
+// serviceSpec reads one service's current files using this session's assigned ports.
+func serviceSpec(w *workspace.Workspace, r catalog.Repo, plan ports.Plan, rw ports.Rewriter) *Spec {
+	dir := r.Path(w.Root)
+	port := plan.Port(r.Name)
+	label := r.Label()
+	sp := &Spec{ID: r.Name, Name: label, Group: r.App, Dir: dir, Port: port, PortKey: r.Name}
+	isGo := r.IsGo(dir)
+	nodeEnv := sys.NodeEnv()
+	if r.IsWeb() {
+		sp.Kind = KindWeb
+		sp.Env, sp.Refs = webEnv(w, r, plan, rw)
+		sp.Env = append(sp.Env, nodeEnv...)
+		workspaceDir := w.Dir()
+		webBin := filepath.Join(workspaceDir, "bin", "web-dev.mjs")
+		sp.Command, sp.Args = "node", []string{webBin}
+		for _, value := range sp.Env {
+			origin, found := strings.CutPrefix(value, "IPALPHA_WEB_URL=")
+			if found {
+				sp.URL = strings.TrimRight(origin, "/") + "/"
+				break
+			}
+		}
+		sp.ReadyURL = sp.URL
+		sp.Autostart = w.Settings.BrowserSelected(r.Name)
+	} else {
+		sp.Kind = KindAPI
+		sp.Env, sp.Refs = apiEnv(w, r, plan, rw)
+		switch {
+		case isGo:
+			sp.Command, sp.Args = sys.Go(), []string{"run", "./cmd/" + r.Name}
+		case r.Runtime == "bun":
+			sp.Command, sp.Args = "bun", []string{"run", "dev"}
+		default:
+			sp.Env = append(sp.Env, nodeEnv...)
+			script := startScript(dir)
+			sp.Command = sys.Npm()
+			sp.Args = []string{"run", "--silent", script}
+		}
+		sp.ReadyURL = urlOf(port) + "/ready"
+		sp.Autostart = true
+	}
+	rel := r.Rel()
+	manifest := filepath.Join(dir, "package.json")
+	switch {
+	case !exists(dir):
+		sp.Missing = i18n.T("run_missing_repo", rel)
+	case r.Lang == "go" && !isGo && !exists(manifest):
+		sp.Missing = i18n.T("run_missing_gomod", rel)
+	case isGo && !deps.GoInstalled():
+		sp.Missing = i18n.T("run_missing_go", label)
+	case !isGo && !exists(manifest):
+		sp.Missing = i18n.T("run_missing_package", rel)
+	case r.Runtime == "bun" && !deps.BunInstalled():
+		sp.Missing = i18n.T("run_missing_bun", label)
+	case !r.IsWeb():
+		if key := unconfiguredKey(r, sp.Env); key != "" {
+			sp.Missing = i18n.T("run_missing_config", key, rel)
+		}
+	}
+	if sp.Missing != "" {
+		sp.Autostart = false
+	}
+	return sp
 }
 
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }

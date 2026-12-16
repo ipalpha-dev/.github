@@ -24,16 +24,33 @@ func TestDriveWebappSignInEnvUsesAssignedPortAndKeepsOverrides(t *testing.T) {
 	}
 	repo, _ := catalog.Get("drive-webapp")
 	plan := ports.Plan{Actual: map[string]int{"drive-webapp": 5216}, Preferred: map[string]int{"drive-webapp": 5116}}
-	values, _ := webEnv(w, repo, plan, ports.NewRewriter(plan))
-	p := envfile.Parse(joinLines(values))
+	dir := repo.Path(root)
+	manifest := filepath.Join(dir, "package.json")
+	contents := []byte(`{"name":"drive-webapp"}`)
+	if err := os.WriteFile(manifest, contents, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rw := ports.NewRewriter(plan)
+	spec := serviceSpec(w, repo, plan, rw)
+	proc := NewProc(spec)
+	initial := joinLines(spec.Env)
+	p := envfile.Parse(initial)
 	if p["VITE_DRIVE_CLIENT_ID"] != "drive-web" || p["VITE_DRIVE_ENTRY_POINT"] != "church" || p["VITE_DRIVE_CALLBACK_URI"] != "http://localhost:5216/auth/callback" {
 		t.Fatalf("drive env: %v", p)
 	}
-	if err := os.WriteFile(filepath.Join(repo.Path(root), ".env.local"), []byte("VITE_DRIVE_CLIENT_ID=mine\n"), 0o600); err != nil {
+	local := filepath.Join(dir, ".env.local")
+	overrides := []byte("VITE_DRIVE_CLIENT_ID=mine\n")
+	if err := os.WriteFile(local, overrides, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	values, _ = webEnv(w, repo, plan, ports.NewRewriter(plan))
-	if envfile.Parse(joinLines(values))["VITE_DRIVE_CLIENT_ID"] != "mine" {
+	session := &Session{W: w, Plan: plan}
+	controller := Controller{S: session}
+	if missing := controller.reloadService(proc); missing != "" {
+		t.Fatal(missing)
+	}
+	updated := joinLines(spec.Env)
+	values := envfile.Parse(updated)
+	if values["VITE_DRIVE_CLIENT_ID"] != "mine" || values["IPALPHA_WEB_PORT"] != "5216" {
 		t.Fatal("local override replaced")
 	}
 }

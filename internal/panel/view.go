@@ -51,7 +51,8 @@ func dot(p *run.Proc) string {
 			return ui.Bad.Render("✖")
 		}
 	}
-	if p.Spec.Missing != "" {
+	sp := p.LaunchSpec()
+	if sp.Missing != "" {
 		return ui.Muted.Render("·")
 	}
 	return ui.Muted.Render("○")
@@ -65,8 +66,9 @@ func statusText(p *run.Proc) string {
 		}
 		return i18n.T("state_unknown")
 	}
-	if p.Spec.Missing != "" {
-		return p.Spec.Missing
+	sp := p.LaunchSpec()
+	if sp.Missing != "" {
+		return sp.Missing
 	}
 	switch st {
 	case run.Running:
@@ -182,19 +184,20 @@ func (m *Model) View() string {
 	p := m.selected()
 	var right strings.Builder
 	if p != nil {
-		head := ui.Bold.Render(p.Spec.Name) + "  " + statusText(p)
-		if p.Spec.Port > 0 {
-			head += ui.Muted.Render("  ·  :" + strconv.Itoa(p.Spec.Port))
+		sp := p.LaunchSpec()
+		head := ui.Bold.Render(sp.Name) + "  " + statusText(p)
+		if sp.Port > 0 {
+			head += ui.Muted.Render("  ·  :" + strconv.Itoa(sp.Port))
 		}
 		if up := Uptime(p.Uptime()); up != "" && p.Spec.Kind != run.KindInfra {
 			head += ui.Muted.Render("  ·  " + up)
 		}
 		right.WriteString(ansi.Truncate(head, vpW, "…") + "\n")
 		sub := ""
-		if p.Spec.URL != "" {
-			sub = ui.Link.Render(p.Spec.URL)
-		} else if p.Spec.ReadyURL != "" {
-			sub = ui.Muted.Render(p.Spec.ReadyURL)
+		if sp.URL != "" {
+			sub = ui.Link.Render(sp.URL)
+		} else if sp.ReadyURL != "" {
+			sub = ui.Muted.Render(sp.ReadyURL)
 		}
 		if m.follow {
 			sub += ui.Muted.Render("  · " + i18n.T("panel_following"))

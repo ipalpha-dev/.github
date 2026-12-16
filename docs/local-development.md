@@ -1,5 +1,9 @@
 # IPAlpha local development (reference)
 
+## Native sign-in and optional app terms
+
+`auth-api` needs `DOCUMENTS_API_URL` (local fallback `http://127.0.0.1:3012`), plus its existing apps-api and persons-api URLs. The project phone form calls its backend’s `/auth/relay/*`; the IPAlpha button calls auth-api directly. Kids uses the existing confidential backend entry for the device-bound relay, not a new system client. New local Kids registrations propose `ipalpha-kids-parent-terms`; for existing ones check the mapping in Oikos and approval of the persons audience. Nothing is shown until a consent version is published. Keep the five-language draft in `apps/kids/kids-api/documents/` unpublished until review. Do not configure app terms as a child role requirement.
+
 ## Hosted environments
 
 `ipalpha.dev` is the independent test environment; `ipalpha.com.br` is production. Local `./run`, setup, `./pull` and feature workspaces continue using their own loopback infrastructure and callbacks. Do not replace local defaults with production credentials or URLs.
@@ -177,6 +181,11 @@ Processes left behind by a closed terminal are stopped by the next `./run`.
 `p` move to a free port · `K` stop whoever holds the port · `e` copy an error report (for a teammate or an
 AI) · `y` copy the log · `L` log file path · `c` clear · `f` follow · `m` mouse text selection · `q` quit
 (the infra keeps running; `./stop` stops it).
+
+After editing an API’s `.env`, press `r` on its row, or `s` if it is stopped. The panel rereads the selected
+service’s files, keeping this run’s port assignments and local delivery settings. Web apps also reread `.env.local`,
+`.env.development` and `.env.development.local` in that order. Saving alone does not restart a service. Restart
+other rows separately if they also use the edited values. Container and workspace settings need a fresh `./run`.
 
 When a process stops, a **crash card** above its log explains the likely cause (port in use, missing
 module, missing env var, MongoDB auth, TypeScript error, connection refused) and what to press or run.
@@ -553,9 +562,8 @@ The choice is per workspace (`ai_cli`, `ai_model`, `ai_command` in `.ipalpha/set
 Core services (and the Acampa Kids backend and Services Kids API) seed fictitious people, places, events and files at their first boot, so you
 can click through the screens. It is a per-workspace choice, `seed=on|off` in `.ipalpha/settings`, asked **once** in
 `setup` (right after the first sign-in step), in `./feature new <slug>` (a new feature copies main's value; main asks only
-if it never chose; `--no-seed` makes that feature `off` without touching main) and in the preview request
-(`./publish` in a feature asks only if the workspace never chose; the record carries `seedData: true|false` for
-`deployment`). The default is **yes**; change it later with `ipalpha config set seed on|off` (which rewrites the keys at once).
+if it never chose; `--no-seed` makes that feature `off` without touching main). Previews do not follow it (see
+"Feature environments": they restore the anonymized production snapshot by default). The default is **yes**; change it later with `ipalpha config set seed on|off` (which rewrites the keys at once).
 
 The choice owns these keys in the `.env` of auth-api, persons-api, organizations-api, places-api, projects-api, schedule-api,
 drive-api, photos-api, documents-api, sign-api, forms-api, services-kids-api, services-photo-api, developers-api and the Acampa Kids backend. **This is the one explicit exception to
@@ -814,7 +822,7 @@ cd ../..
 ./feature list                       # previews + local features, generation, expiry, URLs
 ./feature extend hello-preview       # +72 h without a build
 ./feature rebase hello-preview       # move onto each repo's local default-branch tip
-./feature reset hello-preview        # back to the synthetic seed (type the slug to confirm)
+./feature reset hello-preview        # back to the preview's starting data (type the slug to confirm)
 ./feature destroy hello-preview      # delete the preview and worktrees; branches stay
 ```
 
@@ -838,8 +846,24 @@ How it works: main checkouts are never touched (`git worktree`); unchanged servi
 (each web app owns its UI kit, so no library rebuilds them). `./publish` pushes `previews/<slug>/release.json` to deployment master (a throwaway worktree, retried
 on races, CI fields kept) and waits for CI's record commit — no CI token on laptops. Pushes use
 `--force-with-lease` against the tip this workspace pushed, so a teammate's push is never overwritten.
-`.env` files are kept out of commits. Previews hold only the synthetic people each repo seeds (LGPD); sign in with
-their sample phones (`core/persons-api/src/seed/known-people.ts`), codes in the preview mailbox.
+`.env` files are kept out of commits.
+
+**What a preview holds** is the feature workspace's `preview_data` (`ipalpha config set preview_data snapshot|sample|empty`,
+sent as `seedData` in the record):
+
+- `snapshot` (default): the newest anonymized copy of production (`deployment/cmd/stagingrefresh`, taken every Sunday
+  night), restored when the preview is created and on `./feature reset`. Names are mixed from the church's own names, never
+  the person's own; phones, e-mails, documents, addresses, health notes and message text are fake; birth dates stay;
+  files are placeholders. Superusers, stewards, org-chart people and project managers keep their real phone and e-mail
+  and sign in as themselves (codes in the preview mailbox), as ordinary people: superuser and steward standing live in
+  auth, which is never copied. The preview's own superuser (`+55 11 90000-0009`) is created as before; the fictional
+  sample people are not (persons-api seeds only an empty database). An existing preview is never overwritten by
+  `./publish`: only a new preview, or `./feature reset`, restores the snapshot. The app store review environment
+  (`reviewAccount`) always keeps its sample data.
+- `sample`: only the fictional people each repo seeds (`core/persons-api/src/seed/known-people.ts`), as on your machine.
+- `empty`: no data.
+
+Your local databases never get production data: the local `seed=on|off` choice is separate.
 
 ## Troubleshooting
 

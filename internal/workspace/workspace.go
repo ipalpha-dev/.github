@@ -34,6 +34,7 @@ type Settings struct {
 	Registry    string
 	Face        bool           // run the optional face service (settings face=on); off = photos-api skips face work
 	Seed        string         // seed=on|off: sample data in this workspace's services (empty = not asked yet; default yes)
+	PreviewData string         // preview_data=snapshot|sample|empty: what this feature's preview holds (empty = snapshot)
 	Tmux        bool           // settings tmux=on: ./run starts inside the workspace tmux session (off by default)
 	Ports       map[string]int // preferred ports (port key → port)
 	extra       []string       // unknown lines, kept as written
@@ -171,6 +172,8 @@ func LoadSettings(path string) (*Settings, error) {
 			s.Face = v == "on" || v == "true" || v == "1"
 		case "seed":
 			s.Seed = NormalizeSeed(v)
+		case "preview_data":
+			s.PreviewData = NormalizePreviewData(v)
 		case "tmux":
 			s.Tmux = v == "on" || v == "true" || v == "1"
 		case "runner":
@@ -227,6 +230,28 @@ func (s *Settings) SetSeed(on bool) {
 	} else {
 		s.Seed = "off"
 	}
+}
+
+// NormalizePreviewData accepts snapshot | sample | empty and answers "" for anything else.
+func NormalizePreviewData(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "snapshot", "sample", "empty":
+		return strings.ToLower(strings.TrimSpace(v))
+	}
+	return ""
+}
+
+// PreviewSeedData is the preview record's `seedData` (Kevyn, 2026-12-16): "snapshot" (the anonymized copy of production,
+// the default), true (fictional sample data) or false (empty). It never follows the local seed choice: local databases
+// never get production data.
+func (s *Settings) PreviewSeedData() any {
+	switch s.PreviewData {
+	case "sample":
+		return true
+	case "empty":
+		return false
+	}
+	return "snapshot"
 }
 
 // Gateway defaults old workspaces to the secret-free simulator without editing their env files.
@@ -298,6 +323,9 @@ func (s *Settings) Render() string {
 	}
 	if s.Seed != "" {
 		fmt.Fprintf(&b, "seed=%s\n", s.Seed)
+	}
+	if s.PreviewData != "" {
+		fmt.Fprintf(&b, "preview_data=%s\n", s.PreviewData)
 	}
 	if s.Tmux {
 		b.WriteString("tmux=on\n")
