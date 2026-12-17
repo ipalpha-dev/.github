@@ -327,6 +327,12 @@ func fillLocal(w *workspace.Workspace, r catalog.Repo, f *envfile.File) []string
 				set("AI_VISION_CALLER_SERVICE_IDS", merged)
 			}
 		}
+		// Lorena's agent in the Services Kids sync calls POST /chat as an ai:on-behalf caller (Kevyn, 2026-12-16); same rule.
+		if cur, ok := f.Get("ON_BEHALF_CALLERS"); ok {
+			if merged, changedList := addCSV(cur, "virtual-assistant", syncAgentClientID); changedList {
+				set("ON_BEHALF_CALLERS", merged)
+			}
+		}
 	}
 	if r.Name == "auth-api" {
 		fill("WEBHOOK_SECRET_KEY", randomB64(32))
@@ -343,6 +349,11 @@ func fillLocal(w *workspace.Workspace, r catalog.Repo, f *envfile.File) []string
 				set("AUTH_RESOURCE_AUDIENCES_JSON", merged)
 			}
 		}
+	}
+	if r.Name == "services-kids-sync-api" {
+		// Lorena's agent: the sync's own ai:on-behalf client (SEED_CLIENTS_JSON below, like the link check's).
+		fill("SYNC_AI_CLIENT_ID", syncAgentClientID)
+		fill("SYNC_AI_CLIENT_SECRET", randomHex(24))
 	}
 	// Machine credentials of this service, registered in auth-api through SEED_CLIENTS_JSON (not for NoClient APIs:
 	// the Services Kids sync authenticates with its sync credential (impersonation)).
@@ -419,6 +430,7 @@ const (
 	linkCheckClientID      = "developers-link-check"
 	linkCheckLocalSecret   = "local-dev-link-check-secret-not-for-production"
 	comingOfAgeClientID    = "persons-coming-of-age"
+	syncAgentClientID      = "services-kids-sync-agent"
 	comingOfAgeLocalSecret = "local-dev-coming-of-age-secret-not-for-production"
 )
 
@@ -479,6 +491,12 @@ func SeedClients(w *workspace.Workspace) error {
 				jobs = append(jobs, SeedClient{ClientID: comingOfAgeClientID, Secret: comingOfAgeLocalSecret, ServiceID: comingOfAgeClientID, Scopes: scopes})
 			}
 		}
+	}
+	// The Services Kids sync is NoClient (it signs in with its sync credential); its agent client comes from its own keys.
+	syncEnv := envfile.Read(filepath.Join(w.Repo("services-kids-sync-api"), ".env"))
+	if scopes, ok := approved[syncAgentClientID]; ok && syncEnv["SYNC_AI_CLIENT_ID"] != "" && syncEnv["SYNC_AI_CLIENT_SECRET"] != "" {
+		agent := SeedClient{ClientID: syncEnv["SYNC_AI_CLIENT_ID"], Secret: syncEnv["SYNC_AI_CLIENT_SECRET"], ServiceID: syncAgentClientID, Scopes: scopes}
+		jobs = append(jobs, agent)
 	}
 	ours = append(ours, jobs...)
 	var current []map[string]any

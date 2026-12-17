@@ -365,7 +365,7 @@ func TestVirtualAssistantEnvAndPeerKeys(t *testing.T) {
 		t.Fatalf("virtual-assistant env: %v", v)
 	}
 	ai := envfile.Read(filepath.Join(w.Repo("ai-api"), ".env"))
-	if ai["ON_BEHALF_CALLERS"] != "virtual-assistant" || ai["ASSISTANT_BILLING_PROJECT_ID"] != "" {
+	if ai["ON_BEHALF_CALLERS"] != "virtual-assistant,services-kids-sync-agent" || ai["ASSISTANT_BILLING_PROJECT_ID"] != "" {
 		t.Fatalf("ai-api env: %v", ai)
 	}
 	for k, want := range map[string]string{"REDIS_URL": "redis://127.0.0.1:6379", "ORGANIZATIONS_API_URL": "http://127.0.0.1:3003", "ORGANIZATIONS_API_AUDIENCE": "ipalpha:organizations",
@@ -470,7 +470,7 @@ func TestServicesKidsSyncGetsFallbackEnvAndNoInternalClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := envfile.Read(filepath.Join(r.Path(w.Root), ".env"))
-	if e["PORT"] != "3024" || !strings.Contains(e["MONGO_URI"], "/services_kids_sync?") || e["MYKIDS_ENABLED"] != "false" || e["WHATSAPP_ENABLED"] != "false" || e["FORMS_ENABLED"] != "false" || e["SYNC_NOTIFY_ENABLED"] != "false" || e["NOTIFICATIONS_API_URL"] == "" || e["SYNC_NOTIFY_CLIENT_SECRET"] != "" {
+	if e["PORT"] != "3024" || !strings.Contains(e["MONGO_URI"], "/services_kids_sync?") || e["MYKIDS_ENABLED"] != "false" || e["WHATSAPP_ENABLED"] != "false" || e["FORMS_ENABLED"] != "false" || e["SYNC_NOTIFY_ENABLED"] != "false" || e["NOTIFICATIONS_API_URL"] == "" || e["SYNC_NOTIFY_CLIENT_SECRET"] != "" || e["SYNC_AI_CLIENT_ID"] != "services-kids-sync-agent" || len(e["SYNC_AI_CLIENT_SECRET"]) != 48 {
 		t.Fatalf("sync env: %v", e)
 	}
 	if _, ok := e["AUTH_CLIENT_ID"]; ok {
