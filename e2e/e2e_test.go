@@ -499,8 +499,9 @@ func TestSeedChoiceIsToolOwned(t *testing.T) {
 	var rec map[string]any
 	data, _ := os.ReadFile(filepath.Join(root, "features", "with-seed", ".ipalpha", "release.json"))
 	json.Unmarshal(data, &rec)
-	if rec["seedData"] != true {
-		t.Fatalf("preview request must carry seed: %s", data)
+	// A preview holds the anonymized production snapshot by default, whatever the local seed choice (Kevyn, 2026-12-16).
+	if rec["seedData"] != "snapshot" {
+		t.Fatalf("preview request must carry the snapshot by default: %s", data)
 	}
 	e.must(root, "feature", "new", "no-seed", "--no-seed")
 	fa = envfile.Read(filepath.Join(root, "features", "no-seed", "core", "auth-api", ".env"))
