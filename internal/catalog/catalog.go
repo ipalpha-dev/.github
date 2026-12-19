@@ -66,6 +66,8 @@ type Repo struct {
 var Repos = []Repo{
 	{Name: "deployment", Kind: KindDeployment},
 	{Name: "shared-js", Kind: KindLibrary},
+	// "Entrar com IPAlpha" in a church web app's own page (@ipalpha/auth-web on npm, published from TeamCity like shared-js).
+	{Name: "ipalpha-auth-web", Kind: KindLibrary},
 	{Name: "projects-api", Kind: KindAPI, Port: 3001, Display: "Projects"},
 	{Name: "persons-api", Kind: KindAPI, Port: 3002, Display: "Persons"},
 	{Name: "organizations-api", Kind: KindAPI, Port: 3003, Display: "Organizations"},
@@ -97,6 +99,8 @@ var Repos = []Repo{
 	{Name: "kids-api", Kind: KindAPI, App: "kids", Port: 3022, Display: "Kids API", NoClient: true},
 	// Flutter checkouts are clone-only. Kids resolves the sign-in package by workspace path.
 	{Name: "ipalpha-auth-flutter", Kind: KindDesktop, Display: "IPAlpha Auth Flutter"},
+	// The same sign-in in SwiftUI (Swift Package), clone-only: the IPAlpha Kids App Clip resolves it by workspace path.
+	{Name: "ipalpha-auth-swift", Kind: KindDesktop, Display: "IPAlpha Auth Swift"},
 	{Name: "services-kids-totem", Kind: KindDesktop, App: "services-kids", Display: "Services Kids Totem"},
 	{Name: "kids-app", Kind: KindDesktop, App: "kids", Display: "Kids App"},
 	// Services Kids exceptional sync (private repo, temporary: MyKids / WhatsApp / Google Forms import). Uses its sync

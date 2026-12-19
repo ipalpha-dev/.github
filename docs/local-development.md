@@ -720,7 +720,9 @@ Acampa Kids): a developers-api `app` request (internal, entry point `web` on the
 actor, then `AUTH_CLIENT_ID` (`services-kids-api`, `login:relay` + `notifications:send-template`) created bound to the app and
 the setup-generated secrets applied (`PUT /seed/apps/:appId/secrets`). Setup fills once, kept in `.ipalpha/seed.env`:
 `RELAY_CLIENT_ID` (`services-kids-<hex>`, the entry point's client id) and `RELAY_ENTRY_POINT=web`, plus `DEVELOPERS_API_URL`
-from the fallback; `AUTH_CLIENT_SECRET` is the entry point's secret too unless `OAUTH_CLIENT_SECRET` is set. `services-kids-api`
+from the fallback; `AUTH_CLIENT_SECRET` is the entry point's secret too unless `OAUTH_CLIENT_SECRET` is set. The same request
+registers the phone app's native entry point `app` (public, DPoP-bound sessions); with `NATIVE_CLIENT_ID` blank the API reads
+its generated client id back and hands it to the app in `GET /auth/session-config`. `services-kids-api`
 is therefore no longer in auth-api's `SEED_CLIENTS_JSON` (an unbound client would block the bound one): an auth database from
 before this change needs one wipe (`./stop --volumes`), and the app seed says so. With seeding off, register it in the
 Developers portal / Oikos and paste those keys; until then the API boots and the SMS sign-in answers 503 `relayUnavailable`.
