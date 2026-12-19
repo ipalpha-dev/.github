@@ -199,6 +199,35 @@ func TestBaselinePrefersTag(t *testing.T) {
 	}
 }
 
+func TestBaselinePrefersNewerReleaseCommit(t *testing.T) {
+	dir := gitRepo(t, "chore: release 0.1.0")
+	if out, err := exec.Command("git", "-C", dir, "tag", "v0.1.0").CombinedOutput(); err != nil {
+		t.Fatal(string(out))
+	}
+	gitRepoAdd(t, dir, "feat: a")
+	gitRepoAdd(t, dir, "chore: release 0.2.0")
+	gitRepoAdd(t, dir, "feat: b")
+	if ref, v := baseline(dir); v != "0.2.0" || strings.HasPrefix(ref, "v") {
+		t.Fatalf("an untagged release newer than the tag is the baseline: %q %q", ref, v)
+	}
+}
+
+func TestBaselineFollowsVersionSetInAnyCommit(t *testing.T) {
+	dir := gitRepo(t, "chore: release 0.1.0")
+	if out, err := exec.Command("git", "-C", dir, "tag", "v0.1.0").CombinedOutput(); err != nil {
+		t.Fatal(string(out))
+	}
+	_ = os.WriteFile(filepath.Join(dir, "package.json"), []byte("{\n  \"version\": \"0.2.0\"\n}\n"), 0o644)
+	gitRepoAdd(t, dir, "fix: c (version moved here)")
+	gitRepoAdd(t, dir, "feat: d")
+	if _, v := baseline(dir); v != "0.2.0" {
+		t.Fatalf("the commit that set 0.2.0 is the baseline, got %q", v)
+	}
+	if !Dirty(dir) {
+		t.Fatal("feat: d came after 0.2.0: something to publish")
+	}
+}
+
 func gitRepoAdd(t *testing.T, dir, msg string) {
 	t.Helper()
 	_ = os.WriteFile(filepath.Join(dir, "g.txt"), []byte(msg), 0o644)

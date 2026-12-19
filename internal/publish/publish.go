@@ -104,24 +104,51 @@ func lastTag(dir string) string {
 
 var releaseSubjectRe = regexp.MustCompile(`^chore: release (\d+\.\d+\.\d+)`)
 
-// baseline is the last published point: the nearest v* tag, else (image repos are tagged by CI only once
-// they reach production, and a history rewrite drops tags) the newest "chore: release X" commit that
-// ./publish itself wrote. ref is empty when neither exists; version is the version that baseline carries.
+// baseline is the last published point: the newer of the nearest v* tag and the newest "chore: release X" commit
+// that ./publish itself wrote (image repos are tagged by CI only once they reach production, so a release can be
+// newer than every tag; a history rewrite drops tags). ref is empty when neither exists; version is the version that
+// baseline carries.
 func baseline(dir string) (ref, version string) {
-	if t := lastTag(dir); t != "" {
-		return t, strings.TrimPrefix(t, "v")
+	tag := lastTag(dir)
+	sha, released := lastReleaseCommit(dir)
+	if tag == "" {
+		return sha, released
 	}
+	// The release commit wins when it comes after the tag (the tag is its ancestor and points elsewhere).
+	newer := sha != "" && sys.GitOK(dir, "merge-base", "--is-ancestor", tag, sha) && !sys.GitOK(dir, "merge-base", "--is-ancestor", sha, tag)
+	if newer {
+		return sha, released
+	}
+	return tag, strings.TrimPrefix(tag, "v")
+}
+
+// lastReleaseCommit is the newest "chore: release X" commit in the last 50 releases, and its version. A repository
+// whose version moved inside another commit (not a "chore: release" one) answers the commit that set the current
+// package.json version, when it is newer.
+func lastReleaseCommit(dir string) (sha, version string) {
 	out, _ := sys.Git(dir, "log", "--format=%H %s", "--grep=^chore: release [0-9]", "-n", "50")
 	for _, l := range strings.Split(out, "\n") {
-		sha, subject, ok := strings.Cut(l, " ")
+		ref, subject, ok := strings.Cut(l, " ")
 		if !ok {
 			continue
 		}
 		if m := releaseSubjectRe.FindStringSubmatch(subject); m != nil {
-			return sha, m[1]
+			sha, version = ref, m[1]
+			break
 		}
 	}
-	return "", ""
+	current := CurrentVersion(dir)
+	if current == "" || current == version {
+		return sha, version
+	}
+	set, _ := sys.Git(dir, "log", "-n", "1", "--format=%H", "-S", `"version": "`+current+`"`, "--", "package.json")
+	if set == "" {
+		return sha, version
+	}
+	if sha == "" || sys.GitOK(dir, "merge-base", "--is-ancestor", sha, set) {
+		return set, current
+	}
+	return sha, version
 }
 
 // Dirty: uncommitted changes, or commits since the last release baseline whose version was not bumped yet
