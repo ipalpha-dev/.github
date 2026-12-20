@@ -305,8 +305,8 @@ Device face sign-in (Services Kids totem) adds, as missing keys only: auth-api `
 makes `POST /device/face-sign-in` answer 503 `facesUnavailable`) and `FACE_IDENTIFY_MARGIN=0.08`; photos-api `FACE_IDENTIFY_MIN=0.45`;
 notifications-api `PUSH_PROVIDER=log` (accepts and logs every push locally; `fcm` needs `FCM_PROJECT_ID` and `FCM_SERVICE_ACCOUNT_JSON`) with
 empty `FCM_PROJECT_ID`, `FCM_SERVICE_ACCOUNT_JSON` and `PUSH_DEVICE_APP_LINKS` (set it to `<Kids app appId>=kids-hub` so Services Kids can push the families' check-in/check-out notices to the Kids app); services-kids-api empty `FACE_CONSENT_VERSION` and
-`FACE_CONSENT_DOCUMENT` (set the version to ask the face-recognition consent at registration). The Flutter apps `services-kids-totem` and
-`kids-app` are not run by `./run` and have no port. `./pull` also checks out `core/ipalpha-auth-flutter` when accessible.
+`FACE_CONSENT_DOCUMENT` (set the version to ask the face-recognition consent at registration). The Flutter apps `services-kids-totem`,
+`kids-app` and `services-kids-app` are not run by `./run` and have no port (`./publish` releases the last two, see "Phone apps"). `./pull` also checks out `core/ipalpha-auth-flutter` when accessible.
 Kids needs that checkout for the official button: run `flutter pub get` in `apps/kids/kids-app` with both repos present.
 Its native sign-in calls auth-api directly; everything about the kids goes through
 `apps/kids/kids-api` (**Kids API**, port **3022**, NestJS, no database). The app first trades its identity token at auth-api for a
@@ -510,6 +510,18 @@ upload into the project Drive folder "App de etiquetas", then publish and releas
 that `GET /api/printer-releases` shows the new version as current. Each PC offers it on its sign-in screen ("Atualizar
 agora" or "Depois"); a PC someone is signed in to keeps its version until the next sign-in screen. If the upload or the release
 fails after the push, `./publish --resume -f services-kids-printer-windows` ships the tagged version again.
+
+**Phone apps** (`-f kids-app`, `-f services-kids-app`, Kevyn's Mac only). The AI picks the version and the commit message
+and writes the store notes ("what's new", pt-BR and en-US). Before anything is committed `./publish` checks the Mac can
+build and upload: Xcode, `flutter`, the app's `release.json`, `android/key.properties` (the Play upload key, git-ignored)
+and the keychain items `appstoreconnect-api-key` (App Store Connect API key) and `google-play-api` (the Play service
+account `play-publisher@ipalpha-play-publish.iam.gserviceaccount.com`, base64 JSON). Then it sets `version: <version>+<next
+build>` in `pubspec.yaml` and builds the iPhone archive and the Android bundle with the production `--dart-define`s of
+`release.json` (`common` plus `ios` or `android`; public values only); a failing build puts the version back and pushes
+nothing. It commits, tags `v<version>` (annotated, with the notes) and pushes, uploads the iPhone build to TestFlight (never
+sent for review) and puts the bundle on a Google Play track with the notes: `production` by default, which Google reviews
+before people get it; `--track internal|alpha|beta` for testing. If an upload fails after the push,
+`./publish --resume -f <app> [--track …]` builds the tagged version again and ships it; a bundle Play already has is reused.
 
 `-d` shows the plan and offers to apply exactly that plan · `-f <repo>` one repo · `--engine/--model` one-off
 AI · `-y` no confirmation · `./publish clean` wipes the decision cache. Also `--resume`, `--npm-only`,

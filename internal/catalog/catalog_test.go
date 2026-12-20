@@ -52,7 +52,6 @@ func TestDesktopReposAreCloneOnly(t *testing.T) {
 		"services-photo-macos":   "apps/services-photo/services-photo-macos",
 		"services-photo-windows": "apps/services-photo/services-photo-windows",
 		"services-kids-totem":    "apps/services-kids/services-kids-totem",
-		"kids-app":               "apps/kids/kids-app",
 	} {
 		r, ok := Get(name)
 		if !ok || r.Kind != KindDesktop || r.Rel() != rel || r.Port != 0 {
@@ -68,6 +67,18 @@ func TestDesktopReposAreCloneOnly(t *testing.T) {
 	}
 	if printer.Runs() || printer.HasEnv() || printer.HasImage() || !printer.Publishable() || !printer.TagsLocally() || !printer.SkippedWhenMissing() {
 		t.Fatalf("printer must be published, not run: %+v", printer)
+	}
+	for name, rel := range map[string]string{
+		"kids-app":          "apps/kids/kids-app",
+		"services-kids-app": "apps/services-kids/services-kids-app",
+	} {
+		r, ok := Get(name)
+		if !ok || r.Kind != KindMobile || r.Rel() != rel || r.Port != 0 {
+			t.Fatalf("%s: %+v", name, r)
+		}
+		if r.Runs() || r.HasEnv() || r.HasImage() || !r.Publishable() || !r.TagsLocally() || !r.SkippedWhenMissing() {
+			t.Fatalf("%s must be published, not run: %+v", name, r)
+		}
 	}
 }
 

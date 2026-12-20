@@ -35,6 +35,7 @@ const (
 	KindDesktop    Kind = "desktop"    // native desktop app (Xcode / Visual Studio): cloned and given feature worktrees only; no port, no .env, not run, not published
 	KindService    Kind = "service"    // core service that is not a Node app: own image built by Core (face-service, Python); not a ./run process
 	KindPrinter    Kind = "printer"    // the Services Kids Windows label app: no port, no .env, not run; ./publish builds it and releases it through the IPAlpha Drive
+	KindMobile     Kind = "mobile"     // a Flutter phone app: no port, no .env, not run; ./publish builds it and sends it to TestFlight and Google Play
 )
 
 // Repo describes one repository of the workspace.
@@ -102,7 +103,9 @@ var Repos = []Repo{
 	// The same sign-in in SwiftUI (Swift Package), clone-only: the IPAlpha Kids App Clip resolves it by workspace path.
 	{Name: "ipalpha-auth-swift", Kind: KindDesktop, Display: "IPAlpha Auth Swift"},
 	{Name: "services-kids-totem", Kind: KindDesktop, App: "services-kids", Display: "Services Kids Totem"},
-	{Name: "kids-app", Kind: KindDesktop, App: "kids", Display: "Kids App"},
+	// Phone apps (private repos, Flutter): ./publish releases them to TestFlight and Google Play from Kevyn's Mac.
+	{Name: "kids-app", Kind: KindMobile, App: "kids", Display: "IPAlpha Kids"},
+	{Name: "services-kids-app", Kind: KindMobile, App: "services-kids", Display: "Services Kids app"},
 	// Services Kids exceptional sync (private repo, temporary: MyKids / WhatsApp / Google Forms import). Uses its sync
 	// credential (impersonation), never an internal client. Webapp reaches it at /sync (INTEGRATIONS_URL).
 	{Name: "services-kids-sync-api", Kind: KindAPI, App: "services-kids", Port: 3024, Display: "Services Kids Sync", Private: true, NoClient: true},
@@ -269,20 +272,23 @@ func (r Repo) HasImage() bool {
 // SkippedWhenMissing: repositories a developer may not have (no access, or not created yet) are skipped
 // quietly by ./pull, ./doctor and ./feature instead of failing them.
 func (r Repo) SkippedWhenMissing() bool {
-	return r.Private || r.Kind == KindOptional || r.Kind == KindService || r.Kind == KindDesktop || r.Kind == KindPrinter
+	return r.Private || r.Kind == KindOptional || r.Kind == KindService || r.Kind == KindDesktop || r.Kind == KindPrinter || r.Kind == KindMobile
 }
 
 // Publishable by ./publish (release mode): core services, web apps, libraries, the images of apps outside core
-// (Acampa Kids backend/frontend) and the Windows label app. face-service (KindService) is built by TeamCity only.
+// (Acampa Kids backend/frontend), the Windows label app and the phone apps. face-service (KindService) is built by TeamCity only.
 func (r Repo) Publishable() bool {
-	return r.Kind == KindAPI || r.Kind == KindWeb || r.Kind == KindLibrary || r.Kind == KindPrinter || r.IsAppImage()
+	return r.Kind == KindAPI || r.Kind == KindWeb || r.Kind == KindLibrary || r.Kind == KindPrinter || r.Kind == KindMobile || r.IsAppImage()
 }
 
 // IsAppImage: an optional app repository that ships its own image under apps/<app>/<image>.
 func (r Repo) IsAppImage() bool { return r.Kind == KindOptional && r.App != "" && r.Image != "" }
 
-// TagsLocally: libraries and the label app are tagged when published; image repos are tagged by CI when they reach production.
-func (r Repo) TagsLocally() bool { return r.Kind == KindLibrary || r.Kind == KindPrinter }
+// TagsLocally: libraries, the label app and the phone apps are tagged when published; image repos are tagged by CI when
+// they reach production.
+func (r Repo) TagsLocally() bool {
+	return r.Kind == KindLibrary || r.Kind == KindPrinter || r.Kind == KindMobile
+}
 
 // Label for the panel.
 func (r Repo) Label() string {

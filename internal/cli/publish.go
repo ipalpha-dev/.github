@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,9 +24,9 @@ import (
 
 func publishCmd() *cobra.Command {
 	var o struct {
-		dry, ci, initialize, npmOnly, resume, noWait, yes bool
-		folder, engine, model, featureSlug, message       string
-		deploymentPaths                                   []string
+		dry, ci, initialize, npmOnly, resume, noWait, yes  bool
+		folder, engine, model, featureSlug, message, track string
+		deploymentPaths                                    []string
 	}
 	c := &cobra.Command{
 		Use:   "publish",
@@ -79,14 +80,16 @@ func publishCmd() *cobra.Command {
 			switch {
 			case o.npmOnly:
 				return npmOnly(w, o.folder, o.dry)
+			case !slices.Contains(publish.PlayTracks, o.track):
+				return ui.NewProblem(i18n.T("cmd_publish"), i18n.T("publish_mobile_bad_track", o.track, strings.Join(publish.PlayTracks, ", ")))
 			case o.resume:
-				return resume(w, o.folder, o.dry, o.ci)
+				return resume(w, o.folder, o.dry, o.ci, o.track)
 			case o.initialize:
 				return initialize(w, o.folder, o.dry)
 			case len(o.deploymentPaths) > 0:
 				return deploymentPaths(w, o.deploymentPaths, o.message, o.dry)
 			}
-			return release(w, publish.Options{DryRun: o.dry, Folder: o.folder, CI: o.ci, Yes: o.yes, AI: cfg})
+			return release(w, publish.Options{DryRun: o.dry, Folder: o.folder, CI: o.ci, Yes: o.yes, AI: cfg, Track: o.track})
 		},
 	}
 	f := c.Flags()
@@ -103,6 +106,7 @@ func publishCmd() *cobra.Command {
 	f.StringVar(&o.message, "message", "Update deployment configuration", i18n.T("flag_message"))
 	f.StringVar(&o.featureSlug, "feature", "", i18n.T("flag_feature"))
 	f.BoolVar(&o.noWait, "no-wait", false, i18n.T("flag_no_wait"))
+	f.StringVar(&o.track, "track", publish.DefaultPlayTrack, i18n.T("flag_track"))
 	return c
 }
 
@@ -226,6 +230,11 @@ func release(w *workspace.Workspace, o publish.Options) error {
 				return err
 			}
 		}
+		if r.Kind == catalog.KindMobile && p.Bump != "none" {
+			if err := mobilePlan(&p, o); err != nil {
+				return err
+			}
+		}
 		printPlan(p)
 		plans = append(plans, p)
 	}
@@ -274,6 +283,10 @@ func printPlan(p publish.Plan) {
 	ui.Printf("  %s %s\n", ui.Bold.Render(i18n.T("publish_reason")+":"), p.Reason)
 	ui.Printf("  %s %s   %s\n", ui.Bold.Render(i18n.T("publish_bump")+":"), p.Bump, ui.Muted.Render(versionText(p)))
 	ui.Printf("  %s %s   %s\n", ui.Bold.Render(i18n.T("publish_message")+":"), p.Message, ui.Muted.Render(src))
+	if p.Track != "" {
+		printMobilePlan(p)
+		return
+	}
 	if p.Notes == "" {
 		return
 	}
@@ -363,10 +376,13 @@ func npmOnly(w *workspace.Workspace, folder string, dry bool) error {
 	return publish.NpmPublish(folder, v)
 }
 
-func resume(w *workspace.Workspace, folder string, dry, ci bool) error {
+func resume(w *workspace.Workspace, folder string, dry, ci bool, track string) error {
 	r, ok := catalog.Get(folder)
 	if ok && r.Kind == catalog.KindPrinter {
 		return resumePrinter(r.Path(w.Root), folder, dry)
+	}
+	if ok && r.Kind == catalog.KindMobile {
+		return resumeMobile(r.Path(w.Root), folder, dry, track)
 	}
 	if !ok || !r.HasImage() || !r.Publishable() {
 		return ui.NewProblem(i18n.T("cmd_publish"), i18n.T("publish_resume_folder"))

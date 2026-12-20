@@ -33,6 +33,7 @@ type Options struct {
 	Yes     bool
 	AI      ai.Config
 	Message string
+	Track   string // Google Play track of phone app releases
 }
 
 // Plan for one repository.
@@ -47,6 +48,8 @@ type Plan struct {
 	Source  string // ai | cache | manual
 	Changed int
 	Notes   string // release notes of the label app (shown on the PCs' update banner)
+	Store   StoreNotes
+	Track   string // Google Play track of a phone app release
 }
 
 // CurrentVersion reads package.json version (else the last v* tag).
@@ -62,6 +65,9 @@ func CurrentVersion(dir string) string {
 	}
 	if v := readVersionFile(dir); v != "" {
 		return v
+	}
+	if v, ok := readPubspec(dir); ok {
+		return v.Name
 	}
 	if v := readCsprojVersion(dir); v != "" {
 		return v
@@ -485,11 +491,24 @@ func Apply(w *workspace.Workspace, p Plan, ciMode bool) error {
 		}
 	}
 	printer := p.Repo.Kind == catalog.KindPrinter && p.Bump != "none"
+	mobile := p.Repo.Kind == catalog.KindMobile && p.Bump != "none"
 	// The label app is built (tests included) before anything is committed: a failing build pushes nothing.
 	if printer {
 		if _, err := PrinterBuild(dir, p.Next); err != nil {
 			// Back to the published version, so the next run bumps from it again.
 			_ = SetVersion(dir, p.Current)
+			return err
+		}
+	}
+	// A phone app takes the next build number and is built for both stores before anything is committed.
+	if mobile {
+		before, _ := readPubspec(dir)
+		next := PubspecVersion{Name: p.Next, Build: before.Build + 1}
+		if err := SetPubspecVersion(dir, next); err != nil {
+			return ui.Wrap(i18n.T("publish_version_step", p.Repo.Name), err)
+		}
+		if err := MobileBuild(dir); err != nil {
+			_ = SetPubspecVersion(dir, before)
 			return err
 		}
 	}
@@ -510,6 +529,10 @@ func Apply(w *workspace.Workspace, p Plan, ciMode bool) error {
 	if printer {
 		// Annotated: the tag keeps the notes, so --resume can ship the same release again.
 		if err := git(dir, "tag", "-a", "v"+p.Next, "-m", p.Notes); err != nil {
+			return err
+		}
+	} else if mobile {
+		if err := git(dir, "tag", "-a", "v"+p.Next, "-m", NotesTag(p.Store)); err != nil {
 			return err
 		}
 	} else if p.Bump != "none" && p.Repo.TagsLocally() {
@@ -533,6 +556,8 @@ func Apply(w *workspace.Workspace, p Plan, ciMode bool) error {
 		return NpmPublish(p.Repo.Name, p.Next)
 	case printer:
 		return PrinterShip(dir, p.Next, p.Notes)
+	case mobile:
+		return MobileShip(dir, p.Store, p.Track)
 	}
 	if !ciMode {
 		if err := BuildImage(w, p.Repo, p.Next, dir); err != nil {
