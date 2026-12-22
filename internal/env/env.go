@@ -268,6 +268,9 @@ func fillLocal(w *workspace.Workspace, r catalog.Repo, f *envfile.File) []string
 	}
 	if r.Name == "persons-api" {
 		fill("IMPORT_ROWS_KEY", randomB64(32))
+		if w.Settings.Face {
+			fill("FACE_SERVICE_URL", "http://127.0.0.1:8000")
+		}
 	}
 	if r.Name == "documents-api" {
 		// The Ed25519 key that signs every paper sheet's QR (Kevyn, 2026-12-07), generated once and kept: a new key would refuse the

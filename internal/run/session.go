@@ -306,8 +306,9 @@ func apiEnv(w *workspace.Workspace, r catalog.Repo, plan ports.Plan, rw ports.Re
 		}
 	}
 	vals["PORT"] = strconv.Itoa(plan.Port(r.Name))
-	if r.Name == "photos-api" && !w.Settings.Face {
-		vals["FACE_SERVICE_URL"] = "" // face is opt-in: without it photos-api skips face indexing and search
+	if (r.Name == "photos-api" || r.Name == "persons-api") && !w.Settings.Face {
+		// face is opt-in: without it photos-api skips face indexing and search, and persons-api keeps photos without a face position
+		vals["FACE_SERVICE_URL"] = ""
 	}
 	return toEnv(vals), refs
 }

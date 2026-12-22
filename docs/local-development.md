@@ -278,11 +278,11 @@ with the other infra on `127.0.0.1:9000` (volume `<infra>-rustfs-data`, no conso
 
 The **face service** (a core service, repository `ipalpha-dev/face-service` cloned to `core/face-service`; image
 `registry.kevyn.com.br/ip-alpha/core/face-service`, built by Core's TeamCity like every core image; it used to be
-Acampa's `acampa-kids-face-service`, and only photos-api calls it; needs registry access) is **off by default**. It runs the
+Acampa's `acampa-kids-face-service`; photos-api calls it, and persons-api finds the face of every uploaded photo with it; needs registry access) is **off by default**. It runs the
 `antelopev2` model: before it starts, a one-shot job (`face-model-pack`) downloads that pack once and keeps only its detector and
 recogniser in the `face-models` volume, hash-checked (about 280 MB). Older references made by another model are remade by photos-api's
 worker on its own. With it off, `FACE_SERVICE_URL` is empty for
-photos-api: uploads work, face indexing and search stay off. Turn it on with `./run --face` (remembered as
+photos-api and persons-api: uploads work and keep no face position, face indexing and search stay off. Turn it on with `./run --face` (remembered as
 `face=on` in `.ipalpha/settings`; `ipalpha config set face off` turns it off). It then runs on `127.0.0.1:8000`.
 The image only has a `linux/amd64` build, so compose and Apple `container` run it with `--platform linux/amd64`; on Apple
 Silicon it is emulated and noticeably slower (first start and each detection).
