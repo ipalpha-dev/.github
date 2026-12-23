@@ -149,7 +149,8 @@ Non-interactive (CI): `ipalpha setup <folder> --yes` with `IPALPHA_SUPERUSER_PHO
 3. Infra containers (MongoDB, Redis, RabbitMQ + UI, Mailpit, RustFS, cpamc simulator) up and healthy (`docker compose --wait`).
    MongoDB runs as a single-node replica set (`rs0`, so transactions work): `./run` initiates it once the container is
    healthy and keeps the data of an earlier standalone run; a Mongo URI handed to a process on a moved port carries
-   `directConnection=true`. Then the `photos`, `church-email-images` and `documents` buckets are created in RustFS when missing (one-shot
+   `directConnection=true`. In production only Services Kids has a replica set: `./publish` and the image builds refuse any other
+   service that uses transactions or change streams (`deployment/scripts/ci/mongo-guard.sh`). Then the `photos`, `church-email-images` and `documents` buckets are created in RustFS when missing (one-shot
    `rustfs-init`, safe to repeat).
 4. `.env` completion, npm installs (shared-js built first, consumers' copies refreshed). A build stamp
    (`.ipalpha/.state/shared-js.stamp`: shared-js git HEAD plus a hash of uncommitted changes) records what was built; when

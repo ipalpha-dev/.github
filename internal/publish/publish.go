@@ -350,6 +350,21 @@ func Manual(r catalog.Repo, current string, files []string) (ai.Decision, error)
 	return ai.Decision{Reason: i18n.T("publish_manual_reason"), Bump: bump, Message: msg}, nil
 }
 
+// MongoGuard refuses a backend that needs a Mongo replica set when its production Mongo is standalone. The rule lives in
+// deployment (scripts/ci/mongo-guard.sh), where the TeamCity image builds run it too.
+func MongoGuard(w *workspace.Workspace, r catalog.Repo, dir string) error {
+	script := filepath.Join(w.Repo("deployment"), "scripts", "ci", "mongo-guard.sh")
+	if _, err := os.Stat(script); err != nil || !r.IsBackend() {
+		return nil
+	}
+	res := (sys.Cmd{Name: "bash", Args: []string{script, r.Name, dir}, Log: ui.LogWriter()}).Run()
+	if res.Err != nil {
+		tail := ui.Tail(res.Output, 8)
+		return &ui.Problem{Step: i18n.T("publish_mongo_step", r.Name), Cause: i18n.T("publish_mongo_failed"), Tail: tail}
+	}
+	return nil
+}
+
 // Preflight fetches every repo the run touches and fast-forwards when applying. Diverged history fails.
 func Preflight(dirs []string, apply bool) error {
 	var problems []string

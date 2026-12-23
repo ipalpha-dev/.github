@@ -222,6 +222,9 @@ func release(w *workspace.Workspace, o publish.Options) error {
 		dir := r.Path(w.Root)
 		p := publish.Plan{Repo: r, Dir: dir, Current: publish.CurrentVersion(dir), Changed: len(changedFilesOf(dir))}
 		ui.Section(fmt.Sprintf("[%d/%d] %s", i+1, len(selected), r.Name))
+		if err := publish.MongoGuard(w, r, dir); err != nil {
+			return err
+		}
 		if err := decide(w, &p, o.AI); err != nil {
 			return err
 		}
@@ -392,6 +395,9 @@ func resume(w *workspace.Workspace, folder string, dry, ci bool, track string) e
 		return ui.NewProblem(i18n.T("cmd_publish"), i18n.T("publish_must_be_clean", folder))
 	}
 	v := publish.CurrentVersion(dir)
+	if err := publish.MongoGuard(w, r, dir); err != nil {
+		return err
+	}
 	ui.Info(i18n.T("publish_resume_plan", folder, v))
 	if dry {
 		return nil
